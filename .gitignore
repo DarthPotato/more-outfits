@@ -1,0 +1,9 @@
+build/
+*.rpf
+*.zmt
+*.zscript
+*.log
+*.obj
+*.asi
+*.zip
+__pycache__/
