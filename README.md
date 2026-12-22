@@ -12,20 +12,20 @@ On LMB 0.8.1 with game build 1.0.2.1 and standalone ViceHook, the game loaded al
 
 ## Build and install
 
-Download the **[preview ZIP](https://github.com/DarthPotato/more-outfits/releases/tag/v0.1.0-preview)** from the release assets. The automatic source archive does not include the compiled plugins. Extract it to a short writable path. You need 64-bit Windows, Python 3.12 available as `python`, [vicerpf 0.5.0](https://github.com/0x000NULL/vicerpf/releases/tag/v0.5.0), your own 1.0.2.1 game files and LMB 0.8.1 with standalone [ViceHook](https://github.com/0x000NULL/vicehook) and the [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader). The tested loader files were `mods\ViceHook.dll` and `mods\vicerpf_mods.dll`. VISE refused the wardrobe hook in testing. Use a separate standalone installation. Keep your existing VISE or ViceGarage setup intact.
+Download the **[preview ZIP](https://github.com/DarthPotato/more-outfits/releases/tag/v0.1.1-preview)** from the release assets. The automatic source archive does not include the compiled plugins. Extract it to a short writable path. You need 64-bit Windows, Python 3.12 available as `python`, [vicerpf 0.5.0](https://github.com/0x000NULL/vicerpf/releases/tag/v0.5.0), your own 1.0.2.1 game files and LMB 0.8.1 with standalone [ViceHook](https://github.com/0x000NULL/vicehook) and the [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader). The tested loader files were `mods\ViceHook.dll` and `mods\vicerpf_mods.dll`. VISE refused the wardrobe hook in testing. Use a separate standalone installation. Keep your existing VISE or ViceGarage setup intact.
 
 Close the game and back up your entire data folder, including storage. Use a disposable save that does not depend on other mods. The installer copies the runtime binaries, both loader DLLs and the data folder. It does not bring across other plugins. Progress in this copy is separate from normal play.
 
-In PowerShell, open the extracted release folder. Adjust the paths in both commands. Choose two new folders for the build and the playable copy. Building takes several minutes. The scripts never download game data.
+In PowerShell, open the extracted release folder. Adjust the paths in both commands. Choose two new folders for the build and the playable copy. Building takes several minutes. The scripts never download game data. The `-ExecutionPolicy Bypass` part is needed because Windows blocks downloaded scripts by default. Any drive works.
 
 ~~~powershell
-.\Build-Preview.ps1 -Game 'D:\GTA6' -ViceRpf 'D:\Tools\vicerpf.exe' -Output 'D:\OutfitsBuild'
-.\Install-Preview.ps1 -Game 'D:\GTA6' -Lmb 'D:\LMB' -Data 'D:\TestBackup\data' -Built 'D:\OutfitsBuild' -Destination 'D:\OutfitsPlay'
+powershell -ExecutionPolicy Bypass -File .\Build-Preview.ps1 -Game 'D:\GTA6' -ViceRpf 'D:\Tools\vicerpf.exe' -Output 'D:\OutfitsBuild'
+powershell -ExecutionPolicy Bypass -File .\Install-Preview.ps1 -Game 'D:\GTA6' -Lmb 'D:\LMB' -Data 'D:\TestBackup\data' -Built 'D:\OutfitsBuild' -Destination 'D:\OutfitsPlay'
 ~~~
 
 - `Game` contains `game_scarlett_master.exe`. `Lmb` contains `bin` and `mods`. `Data` contains the account folder that holds `saves` and `storage`.
 - For a combined catalog, add `-GarageCatalog 'D:\GarageBackup\catalog_sp.rpf'` to the build command using the original [Two-Car Garages](https://github.com/DarthPotato/two-car-garages) catalog. This only preserves its catalog changes. The installer does not install that mod's other components.
-- Wait for a verified build and successful installation. Never install an incomplete output. Start the test using `D:\OutfitsPlay\Play-Preview.ps1` in PowerShell.
+- Wait for a verified build and successful installation. Never install an incomplete output. Start the test with `powershell -ExecutionPolicy Bypass -File D:\OutfitsPlay\Play-Preview.ps1`.
 - Check the new `runtime\mods\MoreOutfits.log` for `ACTIVE 31 -> 53`. Check `ViceHook.log` for `Wardrobe page 1/4`. If initialization stops, exit without saving. Never hot-reload these plugins.
 
 ## Change pages
