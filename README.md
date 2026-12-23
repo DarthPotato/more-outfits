@@ -1,53 +1,65 @@
 # More Outfits
 
-**31 saved outfits per character instead of 10**, for GTA VI story mode. They sit in the game's own Saved Outfits menu, for
-Jason and Lucia, and you save and wear them like the first ten. One small plugin: no game files are changed, and your
-existing save works.
+**64 saved outfits per character instead of 10, with names you type yourself**, for GTA VI story mode. They sit in the game's own
+Saved Outfits menu, for Jason and Lucia, and you save, wear, rename and delete them like the first ten. One small plugin: no game
+files are changed, and your existing save works.
 
-**The method and most of the code are [Vausito](https://github.com/Vausito)'s**, from
-[More Saved Outfits and Rename](https://github.com/Vausito/more-saved-outfits-and-rename) (MIT). If you also want to type
-your own outfit names, use that one. This version only does the outfits, set to 31 from the start. Both mods use the same
-slots, so your outfits stay when you switch from one to the other. Install only one of them.
+- **64 outfits each**, or any number from 10 to 64.
+- **Type your own names** with RENAME, up to 24 characters. With a controller you get an on-screen keyboard.
+- **The trunk works too:** any of the 64 can go in it. The trunk itself still holds five.
+- **No measurable frame rate cost** in our tests, see below.
 
-> **Before you remove it:** outfits 11 and up only exist while the mod is there. Without it the game drops them the next time
-> it saves. The first ten always stay. Keep a backup of your saves.
+**The method, the RENAME window and much of the code are [Vausito](https://github.com/Vausito)'s**, from
+[More Saved Outfits and Rename](https://github.com/Vausito/more-saved-outfits-and-rename) (MIT). New here: outfits 32 to 64 and
+typing with a controller. Outfits 11 to 31 use the same slots in both mods. Install only one of them.
 
-**Version 0.2.1, a preview.** Tested on VODKA (VISE) and larp-more-better (plain ViceHook), on copies of a save: outfits in slots 11, 12
-and 31 loaded for both characters, and the game's own autosave kept them. Not checked yet: saving, wearing, renaming and deleting
-outfits 11 and up in the wardrobe menu itself. Made for GTA VI 1.0.2.1 (Xbox Series build) on PC; on any other
-version it changes nothing. Not affiliated with Rockstar Games or Take-Two.
+> **Never start the game without the mod once you use outfits 11 and up.** Without it the game drops them at its next autosave,
+> which can come within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for
+> outfits 32 and up in Vausito's mod. Keep a backup of your saves.
 
 ## Install
 
-You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.10.1 or newer (or VISE). Kerosene and ViceMenu installs already
-have ViceHook. Close the game first.
+You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
+outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** download [`more-outfits-0.2.1.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.2.1-preview) and drop it, still
-zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop `more-outfits-0.3.0.zip`, still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 
 - your launcher's `mods` folder, next to `ViceHook.dll`, or
 - if you use VISE: its `plugins` folder, next to `vise_core.dll`.
 
+**Coming from 0.2:** replace the file. Your `MoreOutfits.ini` still says `outfits=31`: change it to `outfits=64`.
+
 **Remove:** read the note above first, then delete `MoreOutfits.asi`, or run `install.bat -RemoveMod more-outfits`.
 
-`MoreOutfits.ini` appears next to the plugin. `outfits=31` can be anything from 10 to 31; restart the game after a change, and
-don't lower it if you use the higher ones. `MoreOutfits.log` says what the mod found and did.
+## Files next to the plugin
 
-## Coming from 0.1 (the paged preview)
+- `MoreOutfits.ini`: `outfits=64` (10 to 64) and `rename=1` (0: the game's own list of names). Restart the game after a change.
+- `saved_outfits_names.txt`: the names you typed. The save only holds a number for each, so back this file up with your saves.
+- `MoreOutfits.log`: what the mod found and did.
 
-0.1 needed edited game archives and a separate copy of the game's data. 0.2 needs none of that and replaces it. Remove 0.1's
-files (`MoreOutfits.asi`, `WardrobePages.asi` and `loose\moreoutfits`). Outfits 11 and up from 0.1 used other slots and
-don't carry over.
+## Tested
+
+On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.14.2), in a shop's changing room as Lucia:
+all 64 slots filled; wearing, saving, deleting and the trunk, up to slot 64; autosave and reload. Renaming by keyboard was tested on
+VODKA. The controller keyboard was tested there with simulated button presses, not a real controller. Not tested: the wardrobe
+as Jason (his outfits did load and save), and typing names on ViceHook 0.16 or newer without VISE.
+
+Frame rate, standing in the shop, one run each: larp-more-better 24.8 fps with the mod and 25.0 without; VODKA 26.8 with and 25.2
+without. That is normal variation between runs.
+
+Made for GTA VI 1.0.2.1 (Xbox Series build) on PC; on any other version it changes nothing. Not affiliated with Rockstar Games or
+Take-Two.
 
 ## How it works
 
-The save already keeps outfits in named slots, ten of them for the wardrobe. After the game fills its list of slots, the plugin
-adds 21 more, so the game itself creates, saves and loads them. Four of the game's scripts check "is this a saved outfit?":
-those checks are widened in memory. The two wardrobe menus get 21 more rows. Every place is checked before it's changed; if
-something doesn't match, that part is left alone. 31 is where this method ends: it reuses the 21 other values of the game's
-slot type.
+The save already keeps outfits in named slots, ten of them for the wardrobe. After the game fills its list of slots, the plugin adds
+54 more, so the game itself creates, saves and loads them. The game's scripts go over a list of 31 slot types; up to 31 outfits
+reuse those, and for more the plugin makes that list longer in memory. The checks "is this a saved outfit?" are widened, and the two
+wardrobe menus get 54 more rows. Every place is checked before it's changed; if something doesn't match, that part is left alone.
+
+Why 64: 68 still opened normally, but with 72 the whole wardrobe broke, also for the first ten outfits.
 
 ## Build
 
@@ -55,6 +67,7 @@ slot type.
 
 ## License
 
-MIT: `LICENSE`, and `LICENSE-Vausito` for the parts from More Saved Outfits and Rename (c) 2026 Vausito.
+MIT: `LICENSE`, `LICENSE-Vausito` for the parts from More Saved Outfits and Rename (c) 2026 Vausito, and `THIRD-PARTY.txt` for the
+controller input from Kerosene.
 
 By DarthPotato and Claude, on Vausito's work.

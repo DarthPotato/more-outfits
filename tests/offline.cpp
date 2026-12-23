@@ -1,0 +1,42 @@
+// Offline tests: the longer enum on the real script file, the slot numbers, typing with a pad. offline.exe <native.zscript>
+#define REN_SCREEN test_screen
+#define NOMINMAX
+#include <windows.h>
+static bool test_screen(SIZE* s) { s->cx = 1920; s->cy = 1080; return true; }
+#include "../src/moreoutfits.cpp"
+static int bad = 0;
+#define OK(x) do { bool k = (x); if (!k) { bad++; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
+static std::vector<u8> file(const char* f) { FILE* i = fopen(f, "rb"); std::vector<u8> v; if (!i) return v; fseek(i, 0, SEEK_END); v.resize(ftell(i)); rewind(i); fread(v.data(), 1, v.size(), i); fclose(i); return v; }
+static u8* load(const std::vector<u8>& f) { u8* m = (u8*)VirtualAlloc(0, f.size(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); memcpy(m, f.data(), f.size()); *(u64*)(m + grow::TYPE + 40) = (u64)m + grow::LINK; return m; }
+static void set(int total) { g_total = total; g_extra = total - 10; g_limit = g_extra ? g_new[g_extra - 1] - SLOT_BASE + 1 : 0; prepare(); }
+static std::vector<u32> read_enum(u8* m) {  // as the script machine does: pointer -> link -> pool + link
+    u8* p = *(u8**)(m + grow::TYPE + 40); u32 n = *(u32*)(m + grow::TYPE + 48); u32 link = *(u32*)p; std::vector<u32> v(n); memcpy(v.data(), m + grow::POOL + link, 4 * n); return v;
+}
+static void push(unsigned b) { shield::note(std::vector<unsigned>{b, 0, 0, 0, 0, 0, 0}.data()); ren::pad::tick(); shield::note(std::vector<unsigned>(7).data()); ren::pad::tick(); }
+int main(int argc, char** argv) {
+    files::g_dir = L".\\";
+    for (int i = 0; i < OLD; i++) g_new[i] = SLOT_BASE | (OTHER[i] & 0xFFFF); std::sort(g_new, g_new + OLD); for (int i = OLD; i < MOST; i++) g_new[i] = SLOT_BASE | (0xFCCC + i - OLD);
+    for (int i = 1; i < MOST; i++) OK(g_new[i] > g_new[i - 1]);
+    std::vector<u8> f = file(argv[1]); OK(f.size() > 0x220000);
+    for (int total : {32, 40, 58, 64}) {
+        set(total); u8* m = load(f); OK(grow::state(m) == 1); OK(grow::up(m)); OK(grow::state(m) == 2); OK(grow::up(m));
+        std::vector<u32> v = read_enum(m); OK((int)v.size() == total); for (size_t i = 1; i < v.size(); i++) OK((int)v[i] > (int)v[i - 1]);
+        for (u32 t : TEN) OK(std::count(v.begin(), v.end(), t) == 1); for (u32 t : OTHER) OK(std::count(v.begin(), v.end(), t) == 1); for (int i = OLD; i < g_extra; i++) OK(std::count(v.begin(), v.end(), g_new[i]) == 1);
+        // what the changed scripts make of each value: exactly our slots and the ten, once each
+        std::vector<u32> got; for (u32 x : v) if (std::find(TEN, TEN + 10, x) == TEN + 10 && (x & 0xFFFF) < g_limit) got.push_back(SLOT_BASE | (x & 0xFFFF)); std::sort(got.begin(), got.end()); OK((int)got.size() == g_extra && std::equal(got.begin(), got.end(), g_new));
+        // nothing else in the file is different: only the room, the link after it, the pointer and the number
+        u32 other = 0; for (size_t i = 0; i < f.size(); i++) if (m[i] != f[i] && !(i >= grow::ROOM && i < grow::ROOM_END + 4) && !(i >= grow::TYPE + 40 && i < grow::TYPE + 52)) other++; OK(!other);
+        OK(*(u32*)(m + grow::ROOM_END) + grow::POOL == grow::TWIN);
+        VirtualFree(m, 0, MEM_RELEASE);
+    }
+    set(64); { u8* m = load(f); m[grow::VALUES + 5] ^= 1; OK(grow::state(m) == 0 && !grow::up(m)); m[grow::VALUES + 5] ^= 1; m[grow::ROOM + 9] ^= 1; u8* c = load(f); c[grow::ROOM + 9] ^= 1; OK(!grow::up(m)); OK(!memcmp(m + 0x300, c + 0x300, grow::TYPE - 0x300)); }  // not as expected: nothing written
+    // changed scripts: each block must read as "changed" with the new limit
+    { u8* m = load(f); const Script& n = g_scripts[1]; OK(state(m, n) == 1); for (int b = n.first; b < n.first + n.count; b++) put(m, g_blocks[b]); OK(state(m, n) == 2); }
+    using namespace ren; g_text.clear(); g_all = false; pad::begin(); push(0); OK(!pad::g_on); push(pad::A); OK(pad::g_on && g_text.empty());
+    push(pad::A); OK(g_text == L"A"); push(pad::RIGHT); push(pad::A); OK(g_text == L"Ab"); push(pad::Y); push(pad::DOWN); push(pad::A); OK(g_text == L"Ab l"); push(pad::X); OK(g_text == L"Ab ");
+    push(pad::RB); push(pad::A); OK(g_text.size() == 4 && g_text[3] == L'\u00EB'); push(pad::LEFT); push(pad::LEFT); OK(g_text.size() == 4); push(pad::UP); push(pad::UP); push(pad::A); OK(g_text[4] == L')' );
+    for (int i = 0; i < 30; i++) push(pad::A); OK(g_text.size() == MAXLEN); push(pad::MENU); OK(ren::g_done == 1); ren::g_done = 0; shield::note(std::vector<unsigned>{pad::MENU, 0, 0, 0, 0, 0, 0}.data()); OK(pad::held()); shield::note(std::vector<unsigned>(7).data()); OK(!pad::held()); g_state = OPEN; on_key('A', 0, 0x1E, 0, 0, 0, 0); OK(!pad::g_on);
+    for (auto& s : pad::KEYS) { OK(s.size() == pad::COLS * pad::ROWS); for (wchar_t c : s) OK(allowed(c)); }
+    unsigned st[7] = {0}; float y = -1; memcpy(st + 4, &y, 4); shield::note(st); unsigned now; OK(pad::read(&now) && now == pad::DOWN && !pad::read(&now));
+    printf(bad ? "%d FAILED\n" : "PASS\n", bad); return bad != 0;
+}

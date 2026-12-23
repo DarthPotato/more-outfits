@@ -1,4 +1,4 @@
-// From Vausito's More Saved Outfits and Rename 1.1.0 (MIT, see LICENSE-Vausito), without the RENAME part.
+// From Vausito's More Saved Outfits and Rename 1.1.0 (MIT, see LICENSE-Vausito).
 // Places in the game's scripts (v1.0.2.1) that the plugin changes. No game bytes are stored here: each block is recognised by
 // the FNV-1a 64 hash of its bytes (orig: whole block, pre: first 16, done: once changed, with the limit as 0), and only the
 // bytes the plugin writes are listed. Position in memory = script base + at. thr = place of the limit in the block (0xFFFF:
@@ -36,3 +36,6 @@ static const Script g_scripts[] = {
   {"b952", 12, 1},
   {"story", 13, 4},
 };
+// The RENAME button of Saved Outfits calls the plugin instead of opening the list of ready-made names.
+static const Block g_ren = {0x48259F, 203, 0xd604a956babcb85bULL, 0x58e78c71ecee2cc7ULL, 0x8ff63942ede930d2ULL, 2743, 202, 0xFFFF, 0};
+static const unsigned REN_ASK = 0x5AFB0001, REN_WAIT = 0x5AFB0002, REN_DRAW = 0x5AFB0003;

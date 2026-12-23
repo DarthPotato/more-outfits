@@ -1,18 +1,21 @@
-// More Outfits: 31 saved outfits per character in the wardrobe instead of 10, all in memory. GTA VI 1.0.2.1, ViceHook/VISE.
+// More Outfits: up to 64 saved outfits per character in the wardrobe instead of 10, with names you type. All in memory.
+// GTA VI 1.0.2.1, ViceHook/VISE.
 //
 // The method and most of this code are Vausito's: More Saved Outfits and Rename 1.1.0
 // (https://github.com/Vausito/more-saved-outfits-and-rename), MIT license, (c) 2026 Vausito, see LICENSE-Vausito.
-// Changed by DarthPotato, with Claude: 31 outfits by default, the window for typing names left out, own settings and log, and
-// it stands down when Vausito's mod is there. The slot and item ids are the same on purpose, so saved outfits carry over
-// between the two mods.
+// Changed by DarthPotato, with Claude: more than 31 outfits (grow.h), names typed with a controller (pad.h), own settings and
+// log, and it stands down when Vausito's mod is there. Slots 11 to 31, their items and the names file are the same on purpose,
+// so those outfits and names carry over between the two mods.
 //
 // What it does, nothing on disk:
 //  - engine: after the game fills its list of outfit slots (start, save loading), our slots are added, so the engine creates,
 //    checks, saves and loads them like its own;
 //  - scripts: the test "is this a saved outfit slot?" (17 copies in 4 scripts) also accepts our slots, and the loops over the
 //    slot type hand them out. Scripts are changed once they have been in memory, unchanged, for 5 seconds;
+//  - slot type: the scripts go through the 31 values of an enum in the script "native"; it gets the slots after 31 as well (grow.h);
 //  - menu: the game's item search also answers for our rows, the row lists of the two wardrobes are made longer in memory, and
-//    the questions "owned?", "unlocked?" are answered with one of the original rows.
+//    the questions "owned?", "unlocked?" are answered with one of the original rows;
+//  - RENAME: the button opens a box to type any name (rename.h).
 // Settings: MoreOutfits.ini. Log: MoreOutfits.log.
 #define NOMINMAX
 #include <windows.h>
@@ -44,15 +47,19 @@ static const u32 TEN[10] = {0x880274E1,0x9C0B9D3B,0x9DC7A0B3,0xB8A05664,0xCA6379
 // The 21 other values of the slot type: in the loops, value v becomes SLOT_BASE | (v & 0xFFFF).
 static const u32 OTHER[21] = {0x1116FCCB,0x13CBED55,0x1D58649E,0x2750D0B2,0x3DB5F65A,0x41E5E6B6,0x44A72B72,0x548503AA,0x5CED8CF1,0x5F255430,0x687CB981,
                               0x765D2DBE,0x85CFE63F,0x89DB5AEC,0x9D26590D,0xA1205245,0xA714BF1A,0xD7DCBFC1,0xE2C176D8,0xEBB951C3,0xFAD4D047};
-static int g_total = 31, g_extra = 21;
-static u32 g_new[21], g_limit = 0;  // our slots, ascending; the scripts accept SLOT_BASE .. SLOT_BASE + g_limit - 1
+static const int OLD = 21, MOST = 54;  // of ours: without a longer enum, and at most. 64 outfits in all: 68 still worked in the game, 72 broke the whole wardrobe
+static int g_total = 64, g_extra = 54;
+namespace ren { extern bool g_on; }
+static u32 g_new[MOST], g_limit = 0;  // our slots, ascending; the scripts accept SLOT_BASE .. SLOT_BASE + g_limit - 1
 
 static const char kLicense[] = R"LIC(More Outfits uses code from More Saved Outfits and Rename by Vausito
-(https://github.com/Vausito/more-saved-outfits-and-rename), under this license:
+(https://github.com/Vausito/more-saved-outfits-and-rename), and for controllers parts of Kerosene (src/pads.cpp,
+https://github.com/ACDevkit/Kerosene, https://kerosene.gg). Both are under this license:
 
 MIT License
 
 Copyright (c) 2026 Vausito
+Copyright (c) 2026 ACDevkit and the Kerosene contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -77,19 +84,22 @@ grants no rights over GTA VI or any Rockstar Games / Take-Two material.
 )LIC";
 static void load_settings() {
     WIN32_FILE_ATTRIBUTE_DATA a;
-    if (!files::info(L"MoreOutfits-LICENSE.txt", &a))  // the license has to come with every copy
+    if (!files::info(L"MoreOutfits-LICENSE.txt", &a) || a.nFileSizeLow < sizeof kLicense)  // the license has to come with every copy; 0.2's was shorter
         if (FILE* o = files::open(L"MoreOutfits-LICENSE.txt", L"w")) { fputs(kLicense, o); fclose(o); }
     if (!files::info(L"MoreOutfits.ini", &a))
         if (FILE* o = files::open(L"MoreOutfits.ini", L"w")) {
-            fprintf(o, "; More Outfits: how many saved outfits each character can have, from 10 to 31 (the game: 10). Restart the game after a change.\n"
+            fprintf(o, "; More Outfits: how many saved outfits each character can have, from 10 to 64 (the game: 10). Restart the game after a change.\n"
                        "; WARNING: if you lower it or remove the plugin, the outfits above the limit are lost at the next save.\n"
-                       "[MoreOutfits]\noutfits=31\n");
+                       "[MoreOutfits]\noutfits=64\n"
+                       "; 1: RENAME lets you type any name. 0: the game's own list of names.\nrename=1\n");
             fclose(o);
         }
-    g_total = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"outfits", L"31").c_str());
-    g_total = std::min(31, std::max(10, g_total)); g_extra = g_total - 10;
-    for (int i = 0; i < 21; i++) g_new[i] = SLOT_BASE | (OTHER[i] & 0xFFFF);
-    std::sort(g_new, g_new + 21);
+    g_total = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"outfits", L"64").c_str());
+    ren::g_on = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"rename", L"1").c_str()) != 0;
+    g_total = std::min(10 + MOST, std::max(10, g_total)); g_extra = g_total - 10;
+    for (int i = 0; i < OLD; i++) g_new[i] = SLOT_BASE | (OTHER[i] & 0xFFFF);
+    std::sort(g_new, g_new + OLD);
+    for (int i = OLD; i < MOST; i++) g_new[i] = SLOT_BASE | (0xFCCC + i - OLD);  // right after the last of the 21 (0xFCCB): one range for the scripts
     g_limit = g_extra ? g_new[g_extra - 1] - SLOT_BASE + 1 : 0;
 }
 
@@ -133,10 +143,16 @@ static const u32 TYPE_OUTFIT = 0x857A36BB;
 typedef u8* (*FindItem)(void*, u32);
 static FindItem g_find = 0;
 static u64 g_other = 0;  // where the item search already jumps to, when another mod (VISE's clothing functions) got there first
-alignas(16) static u8 g_item[21][0x60];
+alignas(16) static u8 g_item[MOST][0x60];
 static volatile LONG g_asked = 0;
+#ifdef MO_TEST
+static volatile LONG g_nfind = 0, g_ntext = 0;
+#endif
 static void* volatile g_db = 0;  // the item database, as the game gives it
 static u8* my_find(void* db, u32 id) {
+#ifdef MO_TEST
+    InterlockedIncrement(&g_nfind);
+#endif
     if (db && !g_db && g_find(db, ITEMS[0])) g_db = db;
     if ((id & 0xFFFF0000) != ITEM_BASE) return g_find(db, id);
     for (int i = 0; i < g_extra; i++) if ((g_new[i] & 0xFFFF) == (id & 0xFFFF)) {
@@ -198,8 +214,10 @@ typedef u8 (*Unlock)(u32, u32);
 static volatile LONG g_unl[NU][2];
 static bool is_call(u64 at, u64 to) { int d; if (g_game[at] != 0xE8) return false; memcpy(&d, g_game + at + 1, 4); return at + 5 + (long long)d == to; }
 static int look(const u8* base, const struct Block& b); static void put(u8* base, const struct Block& b);
-static u8* g_page = 0;  // our small jumps
+static u8* g_page = 0;  // our small jumps; 208-239 are for rename.h
+#include "rename.h"
 template <int K> static u8 my_unlock(u32 id, u32 arg) {
+    if (K == 3) { u8 a; if (ren::ask(id, &a)) return a; }  // the RENAME button talks to us through this native
     int i = ours(id); Unlock f = (Unlock)(g_game + T_UNL[K]);
     if (i < 0) return f(id, arg);
     u8 r = 0;
@@ -217,6 +235,7 @@ static const u64 R_SHOP = 0xABB8E50;
 static const u32 ROW = 24, PAIR = 8;
 struct Head { u64 p; u16 n, cap; u32 pad; };
 struct Page { u64 rows, map; u32 menu, key; };  // addresses of the two lists
+static int g_rows = 0;  // our rows in the menu: OLD at most until the enum is longer
 static u64 g_shop = 0; static Page g_page_of[8]; static int g_pages = 0;
 static bool ptr(u64 p) { return p >= 0x10000 && p < 0x7FFFFFFF0000ULL && !(p & 3); }
 // Reads a whole list. false: not readable, or not a list.
@@ -226,7 +245,7 @@ static bool list_at(u64 at, u32 size, std::vector<u8>& out, Head* h) {
     return !h->n || (ptr(h->p) && peek((void*)h->p, out.data(), out.size()));
 }
 static bool has(const std::vector<u8>& v, u32 size, u32 id) { for (size_t i = 0; i + size <= v.size(); i += size) if (*(u32*)&v[i] == id) return true; return false; }
-static bool all_ours(const std::vector<u8>& v, u32 size) { for (int i = 0; i < g_extra; i++) if (!has(v, size, ITEM_BASE | (g_new[i] & 0xFFFF))) return false; return true; }
+static bool all_ours(const std::vector<u8>& v, u32 size) { for (int i = 0; i < g_rows; i++) if (!has(v, size, ITEM_BASE | (g_new[i] & 0xFFFF))) return false; return true; }
 static bool walk(u64 node, u32 menu, int depth, int& budget, std::vector<Page>& found) {
     if (depth > 12 || --budget < 0 || !ptr(node)) return false;
     Head h; std::vector<u8> v; u32 key;
@@ -253,7 +272,7 @@ static bool longer(u64 at, u32 size, bool sorted, u32 key, NewList* o) {
     std::vector<u8> v; if (!list_at(at, size, v, &o->old) || (at & 7) || !writable(at) || !writable(at + 8)) return false;
     u8 model[ROW] = {0}; for (size_t i = 0; i + size <= v.size(); i += size) if (*(u32*)&v[i] == ITEMS[0]) memcpy(model, &v[i], size);
     if (sorted) *(u32*)(model + 4) = key;
-    for (int i = 0; i < g_extra; i++) {
+    for (int i = 0; i < g_rows; i++) {
         u32 id = ITEM_BASE | (g_new[i] & 0xFFFF); if (has(v, size, id)) continue;
         *(u32*)model = id;
         size_t to = v.size(); if (sorted) { to = 0; while (to < v.size() && *(u32*)&v[to] < id) to += size; }
@@ -385,10 +404,12 @@ static int state(const u8* base, const Script& s) {
     return !c ? 1 : !o ? 2 : 3;
 }
 static u8* g_at[NS]; static DWORD g_since[NS]; static bool g_done[NS];
+#include "grow.h"
 
 // Looks for the missing scripts at every multiple of `step` in [a, end). Only pages already in RAM are read (reading the others
-// would make the game use more memory).
-static void search(u64 a, u64 end, u64 step) {
+// would make the game use more memory). calm: while playing, when only a script is missing that the game loads now and then: with the
+// lowest priority and in small pieces, so that the game never waits for it.
+static void search_in(u64 a, u64 end, u64 step, bool calm) {
     static PSAPI_WORKING_SET_EX_INFORMATION w[1024]; static u8 who[1024]; int n = 0; u32 batches = 0; MEMORY_BASIC_INFORMATION m;
     auto flush = [&] {
         if (n && K32QueryWorkingSetEx(GetCurrentProcess(), w, n * sizeof w[0]))
@@ -398,7 +419,7 @@ static void search(u64 a, u64 end, u64 step) {
                 u8* base = (u8*)w[i].VirtualAddress - b.at;
                 if (state(base, g_scripts[s]) == 1) { g_at[s] = base; g_since[s] = GetTickCount(); say("script %s found at %p", g_scripts[s].name, base); }
             }
-        n = 0; if (++batches % 64 == 0) Sleep(1);
+        n = 0; if (++batches % (calm ? 4 : 64) == 0) Sleep(1);
     };
     while (a < end && VirtualQuery((void*)a, &m, sizeof m) == sizeof m) {
         u64 r0 = (u64)m.BaseAddress, r1 = r0 + m.RegionSize; if (r1 <= a) break;
@@ -412,12 +433,26 @@ static void search(u64 a, u64 end, u64 step) {
     }
     flush();
 }
+static void search(u64 a, u64 end, u64 step) {
+    const bool calm = g_at[0] && g_at[1] && g_at[3];
+#ifdef MO_TEST
+    FILETIME c, e, k0, u0, k1, u1; GetThreadTimes(GetCurrentThread(), &c, &e, &k0, &u0); ULONGLONG w = GetTickCount64();
+#endif
+    if (calm) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    search_in(a, end, step, calm);
+    if (calm) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+#ifdef MO_TEST
+    GetThreadTimes(GetCurrentThread(), &c, &e, &k1, &u1); auto ms = [](FILETIME x, FILETIME y) { return (((u64)y.dwHighDateTime << 32 | y.dwLowDateTime) - ((u64)x.dwHighDateTime << 32 | x.dwLowDateTime)) / 10000; };
+    say("perf: search step %llX calm %d: %llu ms, CPU %llu ms", step, calm, GetTickCount64() - w, ms(k0, k1) + ms(u0, u1));
+#endif
+}
 static bool patch(int s) {
     const Script& c = g_scripts[s];
     __try { for (int b = c.first; b < c.first + c.count; b++) put(g_at[s], g_blocks[b]); }
     __except (EXCEPTION_EXECUTE_HANDLER) { say("script %s: could not write", c.name); return false; }
     bool ok = state(g_at[s], c) == 2;
     say("script %s changed (%d places): %s", c.name, c.count, ok ? "checked OK" : "UNEXPECTED, read back differs");
+    if (ok && s == 1) g_rows = g_extra > OLD && !grow::up(g_at[s]) ? OLD : g_extra;  // "native" holds the enum
     return ok;
 }
 
@@ -467,13 +502,14 @@ static DWORD WINAPI worker(LPVOID) {
     if (!g_game) { say("ViceHook.dll (getGameBase) not found: nothing will be changed"); return 0; }
     if (GetModuleHandleW(L"saved_outfits.asi")) { say("Vausito's More Saved Outfits is there too: leaving the wardrobe to it"); return 0; }
     if (GetModuleHandleW(L"WardrobePages.asi")) { say("the old More Outfits 0.1 is still installed (WardrobePages.asi): nothing will be changed"); return 0; }
-    if (!g_extra) { say("set to 10 outfits: nothing to do"); return 0; }
     if (!hook_engine()) return 0;
+    ren::start(GetModuleHandleW(L"ViceHook.dll"));
     DWORD t0 = GetTickCount(), scan = 0; bool warned = false;
     for (;; Sleep(100)) {
         DWORD now = GetTickCount();
         if (!g_fills) continue;  // scripts are only changed once the engine has the slots
         for (int s = 0; s < NS; s++) if (g_at[s]) {
+            if (!g_extra) { if (!look(g_at[s], g_blocks[0])) g_at[s] = 0; continue; }  // 10 outfits: only the RENAME button changes
             int e = state(g_at[s], g_scripts[s]);
             if (e == 2) { g_done[s] = true; continue; }
             if (e != 1) { g_at[s] = 0; g_done[s] = false; continue; }  // gone or loading again: search it again (new 5 s wait)
@@ -481,6 +517,7 @@ static DWORD WINAPI worker(LPVOID) {
             // shared (0) shows the slots: only after native (1), which must accept them
             if (now - g_since[s] >= 5000 && (s != 0 || g_done[1])) { g_done[s] = patch(s); g_since[s] = now; }
         }
+        ren::watch(g_at[0], !g_extra || g_done[0]);
         const int ns = g_extra ? NS : 1; bool missing = false; for (int s = 0; s < ns; s++) missing |= !g_at[s];
         // scripts are loaded in the game's resource memory, at round addresses; now and then, look everywhere in it
         // where that memory is depends on the runner (LMB 0x23..., VODKA 0x27... or 0x1D...): around a script already found, else
@@ -490,12 +527,17 @@ static DWORD WINAPI worker(LPVOID) {
         for (int s = 0; s < ns; s++) if (g_at[s]) { u64 a = (u64)g_at[s]; lo = a > 0x810000000ULL ? a - 0x800000000ULL : 0x10000; hi = a + 0x800000000ULL; break; }
         if (missing && now - scan >= (now - t0 < 300000 ? 3000u : 20000u)) { search(lo, hi, 0x10000); scan = GetTickCount(); }
         if (!g_at[0] && now - wide >= (now - t0 < 300000 ? 15000u : 60000u)) { search(0x10000, 0x7FFFFFFF0000ULL, 0x100000); wide = GetTickCount(); }
-        if (missing && g_at[0] && now - fine >= 180000) { search(lo, hi, 0x1000); fine = GetTickCount(); }
+        bool odd = false; for (int s = 0; s < ns; s++) odd |= ((u64)g_at[s] & 0xFFFF) != 0;  // scripts at round addresses: the finer search would find nothing more
+        if (missing && g_at[0] && (odd || !g_at[1] || !g_at[3]) && now - fine >= 180000) { search(lo, hi, 0x1000); fine = GetTickCount(); }
         if (!warned && now - t0 > 240000) for (int s = 0; s < ns; s++) if (!g_at[s]) { warned = true; say("script %s not found after 4 minutes", g_scripts[s].name); }
-        static DWORD row = 0; if (now - row > 1000 && g_done[0] && g_done[1]) { row = now; rows(); }  // rows last: everything behind them is ready
+        static DWORD row = 0; if (now - row > 1000 && g_extra && g_done[0] && g_done[1]) { row = now; rows(); }  // rows last: everything behind them is ready
         static bool asked = false; if (g_asked && !asked) { asked = true; say("menu: the game asked for our rows"); }
         static DWORD ask = 0; if (now - ask > 3000) { ask = now; asked_report(); }
-        static DWORD rep = 0; if (now - rep > 2000) { rep = now; report(); }
+#ifdef MO_TEST
+        static DWORD pf = 0; if (now - pf > 30000) { FILETIME c, e, k, u; GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u); static LONG f0 = 0, t0_ = 0; LONG f = g_nfind, t = g_ntext;
+            say("perf: worker CPU %llu ms so far; in %lu s: %ld item searches, %ld texts", (((u64)k.dwHighDateTime << 32 | k.dwLowDateTime) + ((u64)u.dwHighDateTime << 32 | u.dwLowDateTime)) / 10000, (now - pf) / 1000, f - f0, t - t0_); f0 = f; t0_ = t; pf = now; }
+#endif
+        static DWORD rep = 0; if (now - rep > 2000) { rep = now; report(); ren::missing(); }
     }
 }
 
@@ -509,9 +551,12 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         CreateMutexW(0, FALSE, one);
         if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy does nothing"); return TRUE; }
         HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)worker, &self);
-        load_settings(); prepare();
-        say("More Outfits 0.2.1 loaded: %d saved outfits per character", g_total);
+        ren::g_self = h; load_settings(); prepare();
+        say("More Outfits 0.3.0 loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;
 }
+#ifdef MO_TEST  // test builds only: a pretended pad reading, buttons as GameInput gives them
+extern "C" __declspec(dllexport) void mo_pad(unsigned b) { unsigned st[7] = {b}; shield::note(st); }
+#endif
