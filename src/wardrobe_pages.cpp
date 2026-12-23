@@ -2,8 +2,10 @@
 #include <windows.h>
 #include <cstdint>
 #include <cstdio>
+#include <vector>
 #ifndef WARDROBE_PAGES_TEST
 #include "main.h"
+#include "natives.h"
 #endif
 namespace {
 struct Mapping {unsigned index,key,slot;};
@@ -46,6 +48,7 @@ constexpr unsigned slot(int page,int i) {
     return rows[(i+starts[page])%32].slot;
 }
 static_assert(sizeof(rows)/sizeof(rows[0])==32);
+#include "trunk.h"
 volatile LONG step=0;
 void keys(DWORD vk,WORD,BYTE,BOOL,BOOL alt,BOOL repeat,BOOL up) {
     if (alt || repeat || up) return;
@@ -97,32 +100,77 @@ int change(int delta) {
     return next;
 }
 #ifndef WARDROBE_PAGES_TEST
+Trunks trunks;
+volatile LONG finding=0;   // 1 while the thread looks for the trunks
+DWORD WINAPI findThread(LPVOID) {
+    const DWORD t=GetTickCount();
+    const bool found=trunks.find();
+    char msg[160];
+    sprintf_s(msg,"WardrobePages: trunk outfits %s after %lu ms",found ? "found" : "not found (none stored yet?)",GetTickCount()-t);
+    logLine(msg);
+    InterlockedExchange(&finding,0);
+    return 0;
+}
+void startFinding() {
+    if(trunks.type || InterlockedCompareExchange(&finding,1,0)) return;
+    if(HANDLE h=CreateThread(nullptr,0,findThread,nullptr,0,nullptr)) CloseHandle(h); else InterlockedExchange(&finding,0);
+}
+// The page and the trunks change in one go, between two script frames.
+int turn(int page,int delta) {
+    const int next=change(delta);
+    if(next<0) return next;
+    int bad=0;
+    const int n=trunks.move(page,next,bad);
+    char msg[160];
+    sprintf_s(msg,"WardrobePages: page %d to %d, %d trunk lists moved, %d failed",page+1,next+1,n,bad);
+    logLine(msg);
+    return next;
+}
 void run(){
-    logLine("WardrobePages 32 test: waiting for catalog. Change pages outside the wardrobe.");
-    bool ready=false, disabled=false;
-    unsigned attempts=0;
-    for(;;){
-        int delta=InterlockedExchange(&step,0);
-        if(!disabled && (delta || (!ready && attempts++%10==0))){
-            if(delta)logLine(delta>0 ? "WardrobePages: next requested" : "WardrobePages: previous requested");
-            const int page=change(ready ? delta : 0);
-            char msg[160];
-            if(page>=0){
-                sprintf_s(msg,"Wardrobe page %d/4 (slots %d-%d). %s",page+1,starts[page]+1,starts[page]+10,
-                          ready ? "Reopen Saved Outfits." : "Use PgUp/PgDn outside the wardrobe.");
-                ready=true;
-            }else if(!ready){
-                if(delta)logLine("WardrobePages: catalog not ready");
-                WAIT(100);
-                continue;
-            }else{
-                disabled=true;
-                sprintf_s(msg,"WardrobePages stopped (%d). Exit without saving.",page);
-            }
-            logLine(msg);
-            showNotification(msg);
+    logLine("WardrobePages 32: waiting for the game's item list.");
+    bool ready=false, disabled=false, wantHome=false;
+    int page=0; unsigned attempts=0;
+    Vector3 where{};
+    for(;;WAIT(100)){
+        const int delta=InterlockedExchange(&step,0);
+        if(disabled) continue;
+        if(!ready){
+            if(delta) logLine("WardrobePages: item list not ready");
+            if(attempts++%10 || (page=change(0))<0) continue;
+            ready=true;
+            showNotification("More Outfits: page 1/4. [ and ] change the page while the wardrobe is closed.");
+            logLine("WardrobePages: ready");
         }
-        WAIT(100);
+        const bool playing=PLAYER::IS_PLAYER_PLAYING(0);
+        if(playing && attempts && !wantHome && !trunks.type){ attempts=0; WAIT(5000); startFinding(); }   // once, at the start
+        if(delta){
+            if(finding){ showNotification("More Outfits: still getting ready. Try again in a few seconds."); continue; }
+            const int next=turn(page,delta);
+            char msg[160];
+            if(next<0){
+                disabled=true;
+                sprintf_s(msg,"WardrobePages stopped (%d). Exit without saving.",next);
+            }else{
+                page=next; wantHome=false; where=ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(),TRUE);
+                sprintf_s(msg,"Outfits page %d/4 (slots %d-%d). Reopen Saved Outfits.",page+1,starts[page]+1,starts[page]+10);
+            }
+            logLine(msg); showNotification(msg);
+            continue;
+        }
+        if(!page) continue;
+        // Back to page 1 once the player walks away: the game saves the trunk's rows, and they mean page 1 after a restart.
+        if(!wantHome){
+            const Vector3 now=ENTITY::GET_ENTITY_COORDS(PLAYER::PLAYER_PED_ID(),TRUE);
+            const float dx=now.x-where.x, dy=now.y-where.y, dz=now.z-where.z;
+            if(playing && dx*dx+dy*dy+dz*dz<12.f*12.f) continue;
+            wantHome=true; startFinding();   // a first outfit may have gone into a trunk on this page
+        }
+        if(finding) continue;
+        const int next=turn(page,-page);
+        wantHome=false;
+        if(next<0){ disabled=true; showNotification("More Outfits stopped. Exit without saving."); continue; }
+        page=next;
+        showNotification("More Outfits: back to page 1/4.");
     }
 }
 #endif

@@ -8,11 +8,13 @@
 
 On LMB 0.8.1 with game build 1.0.2.1 and standalone ViceHook, the game loaded all 32 slot mappings. We switched pages in game and saw the extra outfits in the native list. The autosave kept all 32 records. After a removal and reinstallation test, we saved a new four-piece outfit through the native menu on page two. It went into slot 11 and left the first ten outfits unchanged. After a full restart, the character was wearing that outfit and it was still on page two. The final two outfits in the test fixture were copies placed there for verification. This mod does not add example outfits to your save.
 
-**Limitations** — This is a prerelease for testing. The menu sorts occupied rows before empty ones. The game can choose the first free slot when saving. Do not assume a selected blank row is the destination. Trunk icons may follow the original items when pages change. Leave the trunk alone during testing. Saving was tested with Lucia. Independent edits, deletion, the second character, trunk interactions and long-term saves still need testing. Only one mod can supply the story script archive and each catalog at a time.
+In 0.1.2 we put an outfit from page two in a car trunk. It stayed that outfit back on page one, and the save after it holds the right one.
+
+**Limitations** — This is a prerelease for testing. The menu sorts occupied rows before empty ones. The game can choose the first free slot when saving. Do not assume a selected blank row is the destination. Saving was tested with Lucia. Editing and deleting outfits, the second character and long-term saves still need testing. Only one mod can supply the story script archive and each catalog at a time.
 
 ## Build and install
 
-Download the **[preview ZIP](https://github.com/DarthPotato/more-outfits/releases/tag/v0.1.1-preview)** from the release assets. The automatic source archive does not include the compiled plugins. Extract it to a short writable path. You need 64-bit Windows, Python 3.12 available as `python`, [vicerpf 0.5.0](https://github.com/0x000NULL/vicerpf/releases/tag/v0.5.0), your own 1.0.2.1 game files and LMB 0.8.1 with standalone [ViceHook](https://github.com/0x000NULL/vicehook) and the [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader). The tested loader files were `mods\ViceHook.dll` and `mods\vicerpf_mods.dll`. VISE refused the wardrobe hook in testing. Use a separate standalone installation. Keep your existing VISE or ViceGarage setup intact.
+Download the **[preview ZIP](https://github.com/DarthPotato/more-outfits/releases/tag/v0.1.2-preview)** from the release assets. The automatic source archive does not include the compiled plugins. Extract it to a short writable path. You need 64-bit Windows, Python 3.12 available as `python`, [vicerpf 0.5.0](https://github.com/0x000NULL/vicerpf/releases/tag/v0.5.0), your own 1.0.2.1 game files and LMB 0.8.1 with standalone [ViceHook](https://github.com/0x000NULL/vicehook) and the [vicerpf mod loader](https://github.com/0x000NULL/vicerpf-modloader). The tested loader files were `mods\ViceHook.dll` and `mods\vicerpf_mods.dll`. VISE refused the wardrobe hook in testing. Use a separate standalone installation. Keep your existing VISE or ViceGarage setup intact.
 
 Close the game and back up your entire data folder, including storage. Use a disposable save that does not depend on other mods. The installer copies the runtime binaries, both loader DLLs and the data folder. It does not bring across other plugins. Progress in this copy is separate from normal play.
 
@@ -26,11 +28,13 @@ powershell -ExecutionPolicy Bypass -File .\Install-Preview.ps1 -Game 'D:\GTA6' -
 - `Game` contains `game_scarlett_master.exe`. `Lmb` contains `bin` and `mods`. `Data` contains the account folder that holds `saves` and `storage`.
 - For a combined catalog, add `-GarageCatalog 'D:\GarageBackup\catalog_sp.rpf'` to the build command using the original [Two-Car Garages](https://github.com/DarthPotato/two-car-garages) catalog. This only preserves its catalog changes. The installer does not install that mod's other components.
 - Wait for a verified build and successful installation. Never install an incomplete output. Start the test with `powershell -ExecutionPolicy Bypass -File D:\OutfitsPlay\Play-Preview.ps1`.
-- Check the new `runtime\mods\MoreOutfits.log` for `ACTIVE 31 -> 53`. Check `ViceHook.log` for `Wardrobe page 1/4`. If initialization stops, exit without saving. Never hot-reload these plugins.
+- Check the new `runtime\mods\MoreOutfits.log` for `ACTIVE 31 -> 53`. Check `ViceHook.log` for `WardrobePages: ready`. If initialization stops, exit without saving. Never hot-reload these plugins.
 
 ## Change pages
 
-Close the wardrobe completely. Press **Page Down** or **]** for the next page and **Page Up** or **[** for the previous page. Wait for the page notification and reopen Saved Outfits. Page Up from the first page goes directly to the last page.
+Close the wardrobe completely. Press **Page Down** or **]** for the next page and **Page Up** or **[** for the previous page. Wait for the page notification and reopen Saved Outfits. Page Up from the first page goes directly to the last page. Page keys work a few seconds after the game loads.
+
+The mod goes back to page one by itself once you are about 12 metres away from where you changed the page. The trunk keeps the outfits you put in it, whichever page they came from. It still holds five.
 
 | Page | Slots |
 | --- | --- |

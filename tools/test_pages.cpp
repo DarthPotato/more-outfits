@@ -75,5 +75,28 @@ int main(){
     keys(VK_NEXT,1,0,0,0,1,0);
     keys(VK_NEXT,1,0,0,0,0,1);
     assert(step==0);
-    puts("PASS: rotated start, both directions, all 64 failure cases, invalid map and keys");
+    // A trunk's rows keep meaning the same saved outfit on every page, and come back unchanged.
+    for(int from=0;from<4;++from) for(int to=0;to<4;++to) for(int i=0;i<32;++i){
+        const unsigned moved=moveKey(rows[i].key,from,to);
+        assert(slot(from,i)==slot(to,rowOf(moved)) && moveKey(moved,to,from)==rows[i].key);
+    }
+    assert(moveKey(0,1,0)==0 && moveKey(0xFD0F8001,1,0)==0xFD0F8001);
+    // Two trunks and two look-alikes in a heap of their own.
+    writes=0; failAt=badAt=-1;
+    auto heap=static_cast<BYTE*>(VirtualAlloc(nullptr,1u<<22,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));
+    static uint64_t kind[8], otherKind[8];
+    auto block=[&](size_t at,void* type,unsigned a,unsigned b,unsigned c,unsigned d,unsigned e){
+        put(heap+at,uint64_t(0x21)); put(heap+at+8,type); const unsigned v[]={a,b,c,d,e}; memcpy(heap+at+16,v,20); };
+    block(0x0ffff0,kind,rows[7].key,rows[0].key,0,0,0);              // across two reads
+    block(0x200000,kind,rows[3].key,0xFD0F8001,0,0,0);
+    block(0x300000,otherKind,rows[1].key,5,6,7,8);                   // another type
+    block(0x300040,kind,1,2,3,4,5);                                  // no outfit in it
+    std::vector<BYTE> before(heap,heap+(1u<<22));
+    Trunks t; assert(t.find() && t.type==reinterpret_cast<uint64_t>(kind) && t.low==reinterpret_cast<char*>(heap));
+    int bad; assert(t.move(0,1,bad)==2 && !bad);
+    assert(*reinterpret_cast<unsigned*>(heap+0x0ffff0+16)==moveKey(rows[7].key,0,1));
+    assert(*reinterpret_cast<unsigned*>(heap+0x200000+20)==0xFD0F8001);
+    assert(!memcmp(heap+0x300000,&before[0x300000],0x80));
+    assert(t.move(1,3,bad)==2 && t.move(3,0,bad)==2 && !memcmp(heap,before.data(),before.size()));
+    puts("PASS: rotated start, both directions, all 64 failure cases, invalid map and keys, trunk rows and trunk search");
 }
