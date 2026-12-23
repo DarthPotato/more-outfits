@@ -57,4 +57,4 @@ slot type.
 
 MIT: `LICENSE`, and `LICENSE-Vausito` for the parts from More Saved Outfits and Rename (c) 2026 Vausito.
 
-By DarthPotato, built with Claude (Anthropic's AI), on Vausito's work.
+By DarthPotato and Claude, on Vausito's work.
