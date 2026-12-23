@@ -12,7 +12,7 @@ slots, so your outfits stay when you switch from one to the other. Install only 
 > **Before you remove it:** outfits 11 and up only exist while the mod is there. Without it the game drops them the next time
 > it saves. The first ten always stay. Keep a backup of your saves.
 
-**Version 0.2.0, a preview.** Tested on VODKA (VISE) and larp-more-better (plain ViceHook), on copies of a save: outfits in slots 11, 12
+**Version 0.2.1, a preview.** Tested on VODKA (VISE) and larp-more-better (plain ViceHook), on copies of a save: outfits in slots 11, 12
 and 31 loaded for both characters, and the game's own autosave kept them. Not checked yet: saving, wearing, renaming and deleting
 outfits 11 and up in the wardrobe menu itself. Made for GTA VI 1.0.2.1 (Xbox Series build) on PC; on any other
 version it changes nothing. Not affiliated with Rockstar Games or Take-Two.
@@ -22,7 +22,7 @@ version it changes nothing. Not affiliated with Rockstar Games or Take-Two.
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.10.1 or newer (or VISE). Kerosene and ViceMenu installs already
 have ViceHook. Close the game first.
 
-**Easiest:** download [`more-outfits-0.2.0.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.2.0-preview) and drop it, still
+**Easiest:** download [`more-outfits-0.2.1.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.2.1-preview) and drop it, still
 zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into

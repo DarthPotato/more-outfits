@@ -23,15 +23,15 @@
 #include <algorithm>
 #include <vector>
 #include "sites.h"
+#include "files.h"
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32; typedef unsigned long long u64;
 
-static char g_dir[MAX_PATH], g_log[MAX_PATH];
 static SRWLOCK g_lk = SRWLOCK_INIT;
 static void say(const char* f, ...) {
     char b[700]; va_list a; va_start(a, f); vsnprintf(b, sizeof b, f, a); va_end(a);
     SYSTEMTIME t; GetLocalTime(&t);
     AcquireSRWLockExclusive(&g_lk);
-    if (FILE* o = fopen(g_log, "a")) { fprintf(o, "%02d:%02d:%02d.%03d %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, b); fclose(o); }
+    if (FILE* o = files::open(L"MoreOutfits.log", L"a")) { fprintf(o, "%02d:%02d:%02d.%03d %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, b); fclose(o); }
     ReleaseSRWLockExclusive(&g_lk);
 }
 // Copies memory without ever raising an exception: false if any byte is not readable. A plain read under __try is not enough
@@ -76,17 +76,17 @@ This license covers only the files in this package written by the author. It
 grants no rights over GTA VI or any Rockstar Games / Take-Two material.
 )LIC";
 static void load_settings() {
-    { char l[MAX_PATH]; snprintf(l, sizeof l, "%sMoreOutfits-LICENSE.txt", g_dir);  // the license has to come with every copy
-      if (GetFileAttributesA(l) == INVALID_FILE_ATTRIBUTES) if (FILE* o = fopen(l, "w")) { fputs(kLicense, o); fclose(o); } }
-    char f[MAX_PATH]; snprintf(f, sizeof f, "%sMoreOutfits.ini", g_dir);
-    if (GetFileAttributesA(f) == INVALID_FILE_ATTRIBUTES)
-        if (FILE* o = fopen(f, "w")) {
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    if (!files::info(L"MoreOutfits-LICENSE.txt", &a))  // the license has to come with every copy
+        if (FILE* o = files::open(L"MoreOutfits-LICENSE.txt", L"w")) { fputs(kLicense, o); fclose(o); }
+    if (!files::info(L"MoreOutfits.ini", &a))
+        if (FILE* o = files::open(L"MoreOutfits.ini", L"w")) {
             fprintf(o, "; More Outfits: how many saved outfits each character can have, from 10 to 31 (the game: 10). Restart the game after a change.\n"
                        "; WARNING: if you lower it or remove the plugin, the outfits above the limit are lost at the next save.\n"
                        "[MoreOutfits]\noutfits=31\n");
             fclose(o);
         }
-    g_total = GetPrivateProfileIntA("MoreOutfits", "outfits", 31, f);
+    g_total = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"outfits", L"31").c_str());
     g_total = std::min(31, std::max(10, g_total)); g_extra = g_total - 10;
     for (int i = 0; i < 21; i++) g_new[i] = SLOT_BASE | (OTHER[i] & 0xFFFF);
     std::sort(g_new, g_new + 21);
@@ -103,12 +103,12 @@ static const u8 S_GROW[16] = {0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,
 static u8* g_game = 0;
 static volatile LONG g_fills = 0;
 
-static void add_slots() {  // game thread, right after the game filled its list
+static bool add_slots() {  // game thread, right after the game filled its list. True: every slot is in it
     SlotList* l = (SlotList*)(g_game + R_LIST);
     u16 before = l->n;
-    if (!l->p || before < 10 || before > 512) { say("engine: slot list looks wrong (%u), left alone", before); return; }
+    if (!l->p || before < 10 || before > 512) { say("engine: slot list looks wrong (%u), left alone", before); return false; }
     if (before + g_extra > l->cap) ((void (*)(SlotList*, int, int))(g_game + R_GROW))(l, before + g_extra + 8, before);
-    if (before + g_extra > l->cap) { say("engine: slot list could not grow, left alone"); return; }
+    if (before + g_extra > l->cap) { say("engine: slot list could not grow, left alone"); return false; }
     for (int i = 0; i < g_extra; i++) {  // sorted insert, as the engine uses a binary search
         int k = 0; while (k < l->n && l->p[k].hash < g_new[i]) k++;
         if (k < l->n && l->p[k].hash == g_new[i]) continue;
@@ -116,11 +116,13 @@ static void add_slots() {  // game thread, right after the game filled its list
         l->p[k] = {g_new[i], 0, {0, 0, 0}}; l->n++;
     }
     say("engine: slot list filled, %u -> %u slots", before, l->n);
+    return true;
 }
 static void my_fill() {
     ((void (*)())(g_game + R_FILL))();
-    __try { add_slots(); } __except (EXCEPTION_EXECUTE_HANDLER) { say("engine: error while adding slots"); }
-    InterlockedIncrement(&g_fills);
+    bool ok = false;
+    __try { ok = add_slots(); } __except (EXCEPTION_EXECUTE_HANDLER) { say("engine: error while adding slots"); }
+    if (ok) InterlockedIncrement(&g_fills);  // without the slots the scripts and the menu stay as they are
 }
 // ---- menu rows ----
 static const u32 ITEM_BASE = 0x5AFD0000;  // our item ids: ITEM_BASE | (slot & 0xFFFF); in no game catalogue
@@ -271,7 +273,7 @@ static void rows() {  // called every second or so
     auto once = [](const char* t) { if (told != t) { told = t; say("menu: %s", t); } };
     u64 root; if (!peek(g_game + R_SHOP, &root, 8) || !ptr(root)) return;  // not loaded yet
     if (g_shop && root == g_shop && rows_ok()) return;
-    if (GetTickCount() - next > 0x7FFFFFFF) return;  // a failed try: not again before 5 s
+    if (next && GetTickCount() - next > 0x7FFFFFFF) return;  // a failed try: not again before 5 s
     if (g_shop) { say("menu: the shop catalogue %s", root == g_shop ? "was loaded again" : "in use is another one now"); g_shop = 0; }
     next = GetTickCount() + 5000;
     std::vector<Page> found; std::vector<u8> menus, maps, v; Head h, hm, hp; int budget = 65536;
@@ -436,6 +438,7 @@ static void report() {
                 if ((t[1] & 0xFFFF) == 0xFFFF) none++;
                 h = (h ^ t[0] ^ ((u64)t[2] << 20) ^ t[3]) * 0x100000001b3ULL;
             }
+            if (k > 480) break;  // room for one more line
             k += snprintf(out + k, sizeof out - k, "%s%s: %d saved (%d/10 + %d/%d), %u slots%s", i ? " | " : "",
                           key == 0x072B3FF4 ? "Jason" : key == 0xD058819F ? "Lucia" : "?", ten + used, ten, used, ours, c, none ? ", SOME WITHOUT OUTFIT" : "");
         }
@@ -499,11 +502,15 @@ static DWORD WINAPI worker(LPVOID) {
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
     if (r == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(h);
-        GetModuleFileNameA(h, g_dir, MAX_PATH);
-        char* s = strrchr(g_dir, '\\'); if (s) s[1] = 0;
-        snprintf(g_log, sizeof g_log, "%sMoreOutfits.log", g_dir);
+        files::init(h);
+        // The game runs our code from here on, so this copy stays until the game closes. After a plugin reload (Insert), or when it is
+        // installed twice, the first copy goes on and the new one does nothing.
+        wchar_t one[64]; swprintf_s(one, L"MoreOutfits-%lu", GetCurrentProcessId());
+        CreateMutexW(0, FALSE, one);
+        if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy does nothing"); return TRUE; }
+        HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)worker, &self);
         load_settings(); prepare();
-        say("More Outfits 0.2.0 loaded: %d saved outfits per character", g_total);
+        say("More Outfits 0.2.1 loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;
