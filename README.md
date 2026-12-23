@@ -22,7 +22,7 @@ typing with a controller. Outfits 11 to 31 use the same slots in both mods. Inst
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop `more-outfits-0.3.0.zip`, still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.3.0.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.0-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 
@@ -43,8 +43,8 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 
 On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.14.2), in a shop's changing room as Lucia:
 all 64 slots filled; wearing, saving, deleting and the trunk, up to slot 64; autosave and reload. Renaming by keyboard was tested on
-VODKA. The controller keyboard was tested there with simulated button presses, not a real controller. Not tested: the wardrobe
-as Jason (his outfits did load and save), and typing names on ViceHook 0.16 or newer without VISE.
+VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. Not tested: the wardrobe as Jason (his outfits did load and save), and
+typing names on ViceHook 0.16 or newer without VISE.
 
 Frame rate, standing in the shop, one run each: larp-more-better 24.8 fps with the mod and 25.0 without; VODKA 26.8 with and 25.2
 without. That is normal variation between runs.
