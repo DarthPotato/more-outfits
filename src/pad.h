@@ -1,5 +1,5 @@
 // Typing a name with a controller: a small keyboard under the text. D-pad or left stick: move; A: type; X: delete; Y: space;
-// LB / RB: small letters, accents, capitals; View: the game's own names (preset.h); Menu: save; B: back. Shown once a pad button is pressed, gone with the first key.
+// LB / RB: small letters, accents, capitals; View: the game's own names (preset.h); Menu: save; B: back. Shown when RENAME was pressed on a pad, or once a pad button is pressed; gone with the first key.
 // The buttons are the ones the game reads itself (GameInput, input_shield.h), so a pad that works in the game works here.
 // Included in the middle of rename.h.
 #pragma once
@@ -14,8 +14,9 @@ static const std::wstring KEYS[PAGES] = {
 bool g_on = false; static int g_sheet = 0, g_at = 0; static unsigned g_was = 0; static LONG g_seen = 0; static ULONGLONG g_again = 0;
 
 static void begin() {  // what is held now (the RENAME button itself) only counts once it has been let go
-    g_was = 0xFFFFFFFF; g_seen = shield::g_padReads; InterlockedExchange(&shield::g_padHeld, 0); g_at = 0; g_sheet = g_text.empty() ? 0 : 1;
+    g_was = 0xFFFFFFFF; g_seen = shield::g_padReads; InterlockedExchange(&shield::g_padHeld, 0); g_at = 0; g_sheet = g_text.empty() ? 0 : 1; g_on = g_padLast;
 }
+static void opened_by_pad() { if (g_was == 0xFFFFFFFF) g_on = true; }  // the RENAME button itself, told late
 static bool read(unsigned* now) {  // false: the game has not read the pad since
     LONG n = shield::g_padReads; if (n == g_seen) return false;
     g_seen = n; *now = (unsigned)InterlockedExchange(&shield::g_padHeld, 0); return true;
@@ -57,7 +58,7 @@ static void draw(float x, float y, float W) {
         text(g_plain, s, cx + (w - wide_of(g_plain, s, cap)) / 2, cy + ch / 2 + cap / 2 * g_k, cap, on ? 0x17151DFF : 0xFFFFFFFF);
     }
     float r = g_w - px(40); const float sp = px(28);
-    r = key(g_words->back, "B", r) - sp; r = key(g_words->save, "MENU", r) - sp; r = key("Aa", "RB", r) - sp;
-    r = key(g_words->space, "Y", r) - sp; r = key(g_words->del, "X", r) - sp; r = key(g_words->type, "A", r) - sp; key(g_words->names, "VIEW", r);
+    r = button(g_words->back, "B", r) - sp; r = button(g_words->save, "MENU", r) - sp; r = button("Aa", "RB", r) - sp;
+    r = button(g_words->space, "Y", r) - sp; r = button(g_words->del, "X", r) - sp; r = button(g_words->type, "A", r) - sp; button(g_words->names, "VIEW", r);
 }
 }

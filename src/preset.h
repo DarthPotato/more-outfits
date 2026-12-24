@@ -42,6 +42,7 @@ static void draw(float x, float y, float W, bool pad) {
         text(g_plain, g_list[i].text, cx + px(12), cy + ch / 2 + cap / 2 * g_k, cap, on ? 0x17151DFF : 0xFFFFFFFF);
     }
     float r = g_w - px(40); const float sp = px(28);
-    r = key(g_words->back, pad ? "B" : g_words->esc, r) - sp; key(g_words->save, pad ? "A" : g_words->enter, r);
+    if (pad) { r = button(g_words->back, "B", r) - sp; button(g_words->save, "A", r); }
+    else { r = key(g_words->back, g_words->esc, r) - sp; key(g_words->save, g_words->enter, r); }
 }
 }

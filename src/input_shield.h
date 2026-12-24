@@ -114,6 +114,7 @@ static int up(u8* game) {  // when the box opens; the number of functions replac
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return n;
 }
+static bool has_pad() { for (int i = 0; i < g_n; i++) if (g_s[i].orig == (void**)&o_pad) return g_s[i].in; return false; }
 static void hold(unsigned ms) { InterlockedExchange64(&g_until, (LONG64)GetTickCount64() + ms); }
 static void down() {  // put back; if someone hooked on top of us, we stay underneath and only pass calls on
     for (int i = 0; i < g_n; i++) __try { Slot& s = g_s[i]; if (s.in && *s.at == s.mine && write(s.at, *s.orig)) s.in = false; } __except (EXCEPTION_EXECUTE_HANDLER) {}

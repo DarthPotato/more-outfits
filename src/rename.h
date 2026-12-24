@@ -220,22 +220,28 @@ static void paste(std::wstring t) {
     wchar_t b[1100]; int n = FoldStringW(MAP_PRECOMPOSED, t.c_str(), (int)t.size(), b, 1100); if (n > 0) t.assign(b, n);  // e + accent: one letter
     g_dead = 0; for (wchar_t c : t) insert(c == L'\t' ? L' ' : c);
 }
-namespace pad { extern bool g_on; }
+namespace pad { extern bool g_on; static void opened_by_pad(); }
+static bool g_padLast = false;  // the last button pressed anywhere was a controller's
 namespace pre { extern bool g_on; static void read(); static void open(); static void press(int dx, int dy, bool take, bool back); }
 static int g_done = 0;  // 1 = Enter, 2 = Esc, 3 = one of the game's names
 // The game's own BACK keys (Ctrl and Backspace on LMB) leave the box too, but only once there is no text left. Backspace: a new press,
 // so that holding it down to clear the name does not close the box. Ctrl: when it is let go with no other key in between, for Ctrl+V.
 static bool g_ctrl = false;
 static bool is_ctrl(DWORD vk) { return vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL; }
-static void on_key(DWORD vk, WORD, BYTE scan, BOOL, BOOL, BOOL was, BOOL up) {
-    if (g_state != OPEN || vk > 255) return;
+static void on_key(DWORD vk, WORD, BYTE scan, BOOL, BOOL alt, BOOL was, BOOL up) {
+    if (vk > 255 || (vk == VK_TAB && !up && (alt || REN_HELD(VK_MENU)))) return;  // Alt+Tab is for Windows
+    if (vk >= 0xC3 && vk <= 0xDA) { if (!up) { g_padLast = true; if (g_state == OPEN) pad::opened_by_pad(); } return; }  // the pad's buttons as keys: pad.h reads the pad itself
+    // Alt+Tab, Shift, Windows, F keys, Print Screen, volume: no reason to change from the pad's buttons to the keyboard's
+    const bool typing = !(vk == VK_SHIFT || vk == VK_MENU || (vk >= VK_LSHIFT && vk <= VK_LAUNCH_APP2 && vk != VK_LCONTROL && vk != VK_RCONTROL) || vk == VK_LWIN || vk == VK_RWIN || vk == VK_SNAPSHOT || (vk >= VK_F1 && vk <= VK_F24));
+    if (!up && typing) g_padLast = false;
+    if (g_state != OPEN) return;
     if (up) {
         g_fresh[vk] = false;
         if (is_ctrl(vk) && g_ctrl) { g_ctrl = false; if (!g_done && g_text.empty()) g_done = 2; }
         return;
     }
     if (!was) g_fresh[vk] = true;
-    pad::g_on = false;
+    if (typing) pad::g_on = false;
     if (!g_fresh[vk] || g_done) return;  // held since before the box opened (the RENAME key itself)
     if (pre::g_on) {  // the list of the game's names
         if (is_ctrl(vk)) return;
@@ -257,7 +263,7 @@ static void on_key(DWORD vk, WORD, BYTE scan, BOOL, BOOL, BOOL was, BOOL up) {
         case VK_END: case VK_DOWN: g_caret = g_text.size(); g_all = false; return;
         case VK_TAB: if (!was) { g_dead = 0; pre::open(); } return;
     }
-    if (vk < 0xC3 || vk > 0xDA) type(vk, scan);  // not the pad's buttons
+    type(vk, scan);
 }
 // The box in the game's language (UTF-8, as bytes); English for the languages not listed. "Saved Outfits" and "Outfit" are the game's own
 // words when it gives them. %s: "Outfit".
@@ -297,16 +303,34 @@ static void text(const Face& f, const std::string& s, float x, float base, float
     const bool any = V.drawTextFont && V.getTextWidthFont; const float z = cap * g_k / f.cap, top = any ? f.top : 1.079f;
     if (any) V.drawTextFont(s.c_str(), x / g_w, (base - top * z) / g_h, z / g_h, c, align, f.id); else V.drawText(s.c_str(), x / g_w, (base - top * z) / g_h, z / g_h, c, align);
 }
+static void blob(float x, float y, float w, float h, const float (&r)[4], u32 c) {  // a rectangle with round corners: right top, right bottom, left bottom, left top
+    if (!V.drawPoly) { rect(x, y, w, h, c); return; }
+    float p[48]; static const float C[4][2] = {{1, 0}, {1, 1}, {0, 1}, {0, 0}};
+    for (int i = 0; i < 24; i++) { const float a = (-90 + (i / 6) * 90 + (i % 6) * 18) * 0.01745329f, q = r[i / 6]; const float* k = C[i / 6];
+        p[2 * i] = (x + (k[0] ? w - q : q) + q * cosf(a)) / g_w; p[2 * i + 1] = (y + (k[1] ? h - q : q) + q * sinf(a)) / g_h; }
+    V.drawPoly(p, 24, c);
+}
+static float label(const char* name, float right, float at) { const float x = right - px(13) - wide_of(g_title, name, 19); text(g_title, name, x, px(at + 22), 19, 0xFFFFFFFF); return x; }
+static const u32 DARK = 0x15131BFF;
 static float key(const char* name, const char* cap, float right, float at = 1024) {  // SAVE [ENTER]; gives its left edge
     const float kw = std::max(px(27), ceilf(wide_of(g_title, cap, 8.5f)) + px(13)), kh = px(26), x = floorf(right - kw), y = px(at), r = px(5);
-    if (V.drawPoly) {
-        float p[48]; static const float C[4][2] = {{1, 0}, {1, 1}, {0, 1}, {0, 0}};
-        for (int i = 0; i < 24; i++) { const float a = (-90 + (i / 6) * 90 + (i % 6) * 18) * 0.01745329f; const float* c = C[i / 6];
-            p[2 * i] = (x + (c[0] ? kw - r : r) + r * cosf(a)) / g_w; p[2 * i + 1] = (y + (c[1] ? kh - r : r) + r * sinf(a)) / g_h; }
-        V.drawPoly(p, 24, 0xFFFFFFFF);
-    } else rect(x, y, kw, kh, 0xFFFFFFFF);
-    text(g_title, cap, x + (kw - wide_of(g_title, cap, 8.5f)) / 2, y + kh / 2 + 4.25f * g_k, 8.5f, 0x15131BFF);
-    const float lx = x - px(13) - wide_of(g_title, name, 19); text(g_title, name, lx, px(at + 22), 19, 0xFFFFFFFF); return lx;
+    blob(x, y, kw, kh, {r, r, r, r}, 0xFFFFFFFF);
+    text(g_title, cap, x + (kw - wide_of(g_title, cap, 8.5f)) / 2, y + kh / 2 + 4.25f * g_k, 8.5f, DARK);
+    return label(name, x, at);
+}
+// The same for a pad's button, in the game's style: round ones, RB with its one round shoulder, VIEW and MENU with their signs.
+static float button(const char* name, const char* b, float right, float at = 1024) {
+    const bool rb = !strcmp(b, "RB"), view = !strcmp(b, "VIEW"), menu = !strcmp(b, "MENU");
+    const float w = rb ? px(40) : px(32), h = rb ? px(25) : px(32), x = floorf(right - w), y = floorf(px(at + 13) - h / 2), r = h / 2;
+    if (rb) blob(x, y, w, h, {px(13), px(5), px(5), px(7)}, 0xFFFFFFFF); else blob(x, y, w, h, {r, r, r, r}, 0xFFFFFFFF);
+    const float cx = x + w / 2, cy = y + h / 2, u = std::max(1.f, px(2));
+    if (menu) for (int i = -1; i < 2; i++) rect(floorf(cx - px(7)), floorf(cy + i * px(5) - u / 2), px(14), u, DARK);
+    else if (view) for (int i = 0; i < 2; i++) {  // two windows, one over the other
+        const float vx = floorf(cx - px(8) + i * px(5)), vy = floorf(cy - px(7) + i * px(5)), vw = px(11), vh = px(9);
+        rect(vx, vy, vw, vh, DARK); rect(vx + u, vy + u, vw - 2 * u, vh - 2 * u, 0xFFFFFFFF);
+    }
+    else { const float cap = rb ? 11.f : 14.f; text(g_title, b, cx - wide_of(g_title, b, cap) / 2, cy + cap / 2 * g_k, cap, DARK); }
+    return label(name, x, at);
 }
 #include "preset.h"
 #include "pad.h"
@@ -386,10 +410,11 @@ static void tick() {
     if (s == OPEN) draw();
     if (s != CLOSED) close = now;
     if (!held) return;
-    // the game gets its keys back once the keys that close the box are up again (5 s at most): Ctrl and Backspace are its BACK
+    // 2 (A, B and the D-pad) also hides them from pad.h: only where the shield does not hold the pad back itself.
+    // The game gets its keys back once the keys that close the box are up again (5 s at most): Ctrl and Backspace are its BACK
     bool down = false; for (int k : {VK_RETURN, VK_ESCAPE, VK_BACK, VK_CONTROL, VK_LBUTTON}) down |= GetAsyncKeyState(k) < 0;
     if (s != OPEN) down |= pad::held();
-    if (s != CLOSED || now - close < 200 || (down && now - close < 5000)) { V.blockGameInput(1 | 2 | 4); shield::hold(150); }
+    if (s != CLOSED || now - close < 200 || (down && now - close < 5000)) { V.blockGameInput(shield::has_pad() ? 1 | 4 : 1 | 2 | 4); shield::hold(150); }
     else { held = false; shield::down(); }
 }
 static void main_loop() {

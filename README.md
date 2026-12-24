@@ -44,7 +44,7 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 
 On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.14.2), in a shop's changing room as Lucia:
 all 64 slots filled; wearing, saving, deleting and the trunk, up to slot 64; autosave and reload. Renaming by keyboard was tested on
-VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. Picking the game's names in 0.3.1: on VODKA, by keyboard and with simulated controller presses. Not tested: the wardrobe as Jason (his outfits did load and save), and
+VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. The game's names in 0.3.1: on VODKA with VISE 0.9.7, by keyboard and with a controller. Not tested: the wardrobe as Jason (his outfits did load and save), and
 typing names on ViceHook 0.16 or newer without VISE.
 
 Frame rate, standing in the shop, one run each: larp-more-better 24.8 fps with the mod and 25.0 without; VODKA 26.8 with and 25.2
