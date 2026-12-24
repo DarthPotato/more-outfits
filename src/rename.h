@@ -50,7 +50,17 @@ static void load() {
 }
 static const char* find(u32 key) { for (size_t i = g_names.size(); i--;) if (g_names[i].key == key) return g_names[i].text.c_str(); return 0; }
 static bool save(u32 key, const std::string& t) {
-    WIN32_FILE_ATTRIBUTE_DATA a; bool fresh = !files::info(FILE_, &a); FILE* o = files::open(FILE_, L"ab"); if (!o) return false;
+    WIN32_FILE_ATTRIBUTE_DATA a; bool fresh = !files::info(FILE_, &a); FILE* o = files::open(FILE_, L"a+b"); if (!o) return false;
+    // A text editor may have removed the last newline.
+    if (!fresh && (a.nFileSizeLow || a.nFileSizeHigh)) {
+        if (_fseeki64(o, -1, SEEK_END)) { fclose(o); return false; }
+        const int last = fgetc(o);
+        if (last == EOF || _fseeki64(o, 0, SEEK_END) ||
+            (last != '\n' && fputs(last == '\r' ? "\n" : "\r\n", o) == EOF)) {
+            fclose(o);
+            return false;
+        }
+    }
     if (fresh) fprintf(o, "# More Saved Outfits and Rename: the names you typed. The save game only holds the number: keep this file with your saves.\r\n");
     bool ok = fprintf(o, "%08X=%s\r\n", key, t.c_str()) > 0; return fclose(o) == 0 && ok;
 }

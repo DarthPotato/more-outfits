@@ -53,5 +53,24 @@ int main(int argc, char** argv) {
     push(0); push(pad::VIEW); on_key(0xCC, 0, 0, 0, 0, 0, 0); on_key(0xCC, 0, 0, 0, 0, 0, 1); OK(pad::g_on && pre::g_on); push(pad::B); on_key(0xC4, 0, 0, 0, 0, 0, 0); OK(pad::g_on && !pre::g_on && !ren::g_done && ren::g_text == L"abc"); push(pad::B); OK(ren::g_done == 2);
     ren::g_done = 0; ren::g_state = CLOSED; on_key(VK_CONTROL, 0, 0, 0, 0, 0, 0); pad::begin(); OK(!pad::g_on); ren::g_state = OPEN; on_key(0xC9, 0, 0, 0, 0, 0, 0); OK(pad::g_on); on_key('A', 0, 0x1E, 0, 0, 0, 0); OK(!pad::g_on); ren::g_state = CLOSED;
     on_key(0xD1, 0, 0, 0, 0, 0, 0); pad::begin(); ren::g_state = OPEN; for (int k : {VK_MENU, VK_LMENU, VK_SHIFT, VK_LSHIFT, VK_F1, VK_F12, VK_LWIN, VK_SNAPSHOT, VK_VOLUME_UP}) { on_key(k, 0, 0, 0, 0, 0, 0); on_key(k, 0, 0, 0, 0, 0, 1); } on_key(VK_TAB, 0, 0, 0, 1, 0, 0); on_key(VK_TAB, 0, 0, 0, 1, 0, 1); OK(pad::g_on && ren::g_padLast && !ren::g_done && !pre::g_on); on_key(VK_LCONTROL, 0, 0, 0, 0, 0, 0); OK(!pad::g_on && !ren::g_padLast); ren::g_ctrl = false; ren::g_state = CLOSED;
+    CreateDirectoryW(L"audit-fixtures", nullptr);
+    files::g_dir = L".\\audit-fixtures\\";
+    for (auto value : {"64","31","10","32 ; comment","","abc","6O","31oops","0","65","999999999999999"}) {
+        FILE* f=files::open(L"MoreOutfits.ini", L"wb"); OK(f!=nullptr);
+        fprintf(f,"[MoreOutfits]\r\noutfits=%s\r\n", value); fclose(f);
+        load_settings();
+        const int want = !strcmp(value,"10") ? 10 : !strcmp(value,"31") ? 31 : !strcmp(value,"32 ; comment") ? 32 : 64;
+        OK(g_total == want);
+        printf("AUDIT outfits='%s' total=%d extra=%d\n",value,g_total,g_extra);
+    }
+    for (auto eol : {"\r\n","\n","\r",""}) {
+        FILE* f=files::open(ren::FILE_,L"wb"); OK(f!=nullptr);
+        fprintf(f,"5AFC0001=First%s",eol);fclose(f);
+        OK(ren::save(ren::KEY+2,"Second"));
+        ren::g_names.clear();ren::load();
+        OK(ren::find(ren::KEY+1) && !strcmp(ren::find(ren::KEY+1),"First"));
+        OK(ren::find(ren::KEY+2) && !strcmp(ren::find(ren::KEY+2),"Second"));
+        printf("AUDIT final newline=%d first='%s' second='%s'\n",*eol!=0,ren::find(ren::KEY+1),ren::find(ren::KEY+2)?ren::find(ren::KEY+2):"MISSING");
+    }
     printf(bad ? "%d FAILED\n" : "PASS\n", bad); return bad != 0;
 }

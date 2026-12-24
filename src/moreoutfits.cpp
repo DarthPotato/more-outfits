@@ -94,7 +94,16 @@ static void load_settings() {
                        "; 1: RENAME lets you type any name. 0: the game's own list of names.\nrename=1\n");
             fclose(o);
         }
-    g_total = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"outfits", L"64").c_str());
+    // An invalid value must never silently disable slots at the next autosave.
+    const auto setting = files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"outfits", L"64");
+    const wchar_t* first = setting.c_str();
+    first += wcsspn(first, L" \t");
+    wchar_t* end = nullptr;
+    const long count = wcstol(first, &end, 10);
+    end += wcsspn(end, L" \t");
+    const bool valid = count >= 10 && count <= 10 + MOST && (!*end || *end == L';' || *end == L'#');
+    g_total = valid ? int(count) : 10 + MOST;
+    if (!valid) say("Invalid outfits setting. Using %d to preserve saved outfits.", g_total);
     ren::g_on = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"rename", L"1").c_str()) != 0;
     g_total = std::min(10 + MOST, std::max(10, g_total)); g_extra = g_total - 10;
     for (int i = 0; i < OLD; i++) g_new[i] = SLOT_BASE | (OTHER[i] & 0xFFFF);
@@ -552,7 +561,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy does nothing"); return TRUE; }
         HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)worker, &self);
         ren::g_self = h; load_settings(); prepare();
-        say("More Outfits 0.3.1 loaded: %d saved outfits per character", g_total);
+        say("More Outfits 0.3.2 loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;

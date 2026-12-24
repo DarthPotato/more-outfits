@@ -18,12 +18,19 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 > which can come within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for
 > outfits 32 and up in Vausito's mod. Keep a backup of your saves.
 
+## Changes in 0.3.2 preview
+
+- A blank, invalid or out-of-range outfit count now defaults to 64. Valid counts from 10 to 64 still apply.
+- Adding a custom name keeps it separate from the previous name even if the file has no final line break.
+
+Both fixes passed offline regression tests. The in-game results below are from earlier builds.
+
 ## Install
 
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop [`more-outfits-0.3.1.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.1-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.3.2.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.2-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 
