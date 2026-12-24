@@ -64,6 +64,8 @@ Why 64: 68 still opened normally, but with 72 the whole wardrobe broke, also for
 
 ## Build
 
+Working on the code? Read [DEVELOPMENT.md](DEVELOPMENT.md) first.
+
 `build.bat` (MSVC 2022 Build Tools, x64) builds `build\MoreOutfits.asi`.
 
 ## License

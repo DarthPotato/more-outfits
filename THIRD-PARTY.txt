@@ -1,4 +1,4 @@
-Parts of source/input_shield.h come from Kerosene (src/pads.cpp), under this license:
+Parts of src/input_shield.h come from Kerosene (src/pads.cpp), under this license:
 
 MIT License
 

@@ -1,0 +1,224 @@
+# Developing More Outfits
+
+A ViceHook/VISE plugin (one `.asi`, C++) that gives each character up to 64 saved outfits instead of 10, with typed names.
+Everything happens in memory, for GTA VI 1.0.2.1 only.
+
+What players see is in [README.md](README.md). This file describes version 0.3.1. "Unverified" means nobody has confirmed
+it in the game.
+
+The method and much of the code are Vausito's (MIT):
+[More Saved Outfits and Rename](https://github.com/Vausito/more-saved-outfits-and-rename) 1.1.0. Keep the credit and the licences.
+
+> **Test on copies of a save.** One start without the plugin, or with a lower `outfits=`, and the next autosave drops the extra
+> outfits. In a test this took less than a minute.
+
+## Source map
+
+| File | What it does |
+|---|---|
+| `src/moreoutfits.cpp` | Settings, engine hooks, menu rows, finding and changing scripts, the worker thread, `DllMain` |
+| `src/sites.h` | The places in the game's scripts: position, length, hashes, and the bytes to write. From Vausito |
+| `src/grow.h` | Makes the scripts' list of slot types longer, for outfits 32 to 64 |
+| `src/rename.h` | The RENAME window: typed names, texts, keyboard, drawing |
+| `src/pad.h` | The on-screen keyboard for controllers. Included inside `rename.h` |
+| `src/preset.h` | The game's own names in that window. Included inside `rename.h` |
+| `src/input_shield.h` | Keeps keys and buttons from the game while the window is open. Partly from Kerosene |
+| `src/files.h` | Files next to the `.asi`, with wide paths |
+| `tests/offline.cpp`, `tests/test.bat` | Offline tests |
+
+It is one translation unit: `moreoutfits.cpp` includes the rest, and the order matters.
+
+## How it works
+
+The save already keeps outfits in named slots. The plugin adds slots, makes the scripts accept them, and adds menu rows for
+them. The game itself then creates, saves and loads the outfits.
+
+The engine keeps a block of `0x948` bytes for each character, at `R_STORE`. At `+0x10` is a table and at `+0x18` its length. Each
+record is four 32-bit numbers: slot, outfit, name label, number.
+
+### Our ids
+
+| Range | Meaning |
+|---|---|
+| `0x5AFE....` | Outfit slots (`SLOT_BASE`). These go into the save |
+| `0x5AFD....` | Menu items, one for each slot, with the same low 16 bits |
+| `0x5AFC....` | Labels of typed names. These go into the save too |
+| `0x5AFB0001` to `3` | Messages from the RENAME button: ask, wait, redraw |
+
+**Never change these.** Outfits 11 to 31 and the names file are the same as in Vausito's mod, on purpose. Slots 11 to 31 use the
+low 16 bits of the game's 21 other slot types. Slots 32 to 64 are `0x5AFEFCCC` and up. That is right after the last of the 21, so
+one upper limit covers all of them in the scripts.
+
+### Engine (`hook_engine`)
+
+All addresses are fixed offsets from the game's base (`R_...` constants). The bytes or call targets are compared first. If the
+code differs, no hook goes in and the plugin does nothing.
+
+- **Slot list** (`R_LIST`): the call that fills it goes through `my_fill`, which then adds our slots. The list must stay sorted,
+  because the engine uses a binary search. At 64 outfits it grows from 31 to 85 entries.
+- **Item search** (`R_ITEM`): `my_find` answers for our items with a copy of an original row. If another mod already put a jump
+  there (VISE's clothing functions do), ours goes first and then calls theirs.
+- **Ownership and unlock questions** (3 and 6 calls): answered with an original row in place of ours. Without this the
+  game hides our rows.
+
+### Scripts (`worker`)
+
+- 17 places in 4 scripts test "is this a saved outfit slot?". They get a wider test. The scripts are called `shared`, `native`,
+  `b952` and `story` in `sites.h` and in the log.
+- No game bytes are stored in this repo. Each place is recognised by a hash (FNV-1a 64) of its bytes.
+- The worker thread finds the scripts by searching memory. It only reads pages that are already in RAM, so the game doesn't use
+  more memory because of the search.
+- A script is changed after it has been in memory, unchanged, for 5 seconds. Writing while the game loads it crashes the game.
+- `shared` shows the slots, so it is only changed after `native`, which must accept them.
+- Scripts can be loaded again at another address. The worker checks all the time and repeats the work.
+
+### More than 31 (`grow.h`)
+
+The scripts go through an enum of 31 slot types in `native`. Up to 31 outfits reuse those values. For more, the enum must be longer.
+The script's memory holds one array twice. One copy gives the room: whoever uses it is first sent to the other copy. Pointer and
+count of the enum then change together with a 128-bit compare-and-swap, so a script never sees only one of them. If this fails, the plugin
+stays at 31 outfits.
+
+### Menu rows (`rows`)
+
+The two wardrobe pages live in the shop catalogue. The plugin starts at the address the game itself uses (`R_SHOP`), because another
+mod can load its own catalogue. It looks for pages with all ten original rows and builds longer lists in new memory. It checks
+every second that they are still in use. Rows come last, when the engine and the scripts are ready.
+
+### RENAME (`rename.h`)
+
+- The game stores a name as a 32-bit label. A typed name gets a new label; its text is in our file. The game's two text
+  lookups go through `my_text`, which answers for our labels.
+- ViceHook's `textLabelSet` doesn't work for this. It only replaces texts that exist; a new label stayed blank.
+- The changed button calls a native we already redirect, with the ids from the table above.
+- Names of one kind are numbered as the game does it, with the first free number.
+
+### Threads
+
+| Thread | What runs there |
+|---|---|
+| Our worker | Finding and changing scripts, menu rows, the log |
+| The game's threads | `my_fill`, `my_find`, ownership, unlocks, texts, opening RENAME, writing the name |
+| ViceHook's script fiber | `ren::tick`: the window, drawing, controller, reading the game's texts |
+| ViceHook's keyboard callback | `ren::on_key` |
+
+Read game texts on the script fiber. From the keyboard callback, the first `textLabelGet` for a text answers 0.
+
+## Build
+
+Needs Visual Studio 2022 Build Tools with the x64 C++ tools. `build.bat` makes `build\MoreOutfits.asi`. It uses `cl` from the path if
+there is one, else `vcvars64.bat` at the default Build Tools path. There is no SDK to link: ViceHook's functions are looked up while
+running.
+
+Defining `MO_TEST` adds performance lines to the log and an export, `mo_pad`, that pretends a controller button. There is no switch
+for it in `build.bat`. Never release such a build.
+
+## Tests
+
+`tests\test.bat C:\full\path\to\native.zscript` builds the tests and prints `PASS`. The path must be absolute, because the test runs in another
+folder. Without a file it can't run.
+
+`native.zscript` is a game script. Take it, decoded, from your own copy of the game:
+
+```
+vicerpf extract <game>\pack\story000\story000_script.rpf -p levels/americas/script/script_story000_master.rpf -o <work> --exe <game>\game_scarlett_master.exe
+vicerpf extract <work>\story000_script.rpf\levels\americas\script\script_story000_master.rpf -o <decoded> --exe <game>\game_scarlett_master.exe
+```
+
+The file is then `<decoded>\script_story000_master.rpf\native.zscript` (2,490,368 bytes, with vicerpf 0.5.0). **Never commit it.**
+
+The tests cover slot order, the longer enum at 32, 40, 58 and 64 outfits, refusing a changed file, the places in `native`, the
+controller keyboard, the list of the game's names, and the keys. They don't cover `shared`, `b952`, `story`, the engine hooks or the menu rows.
+
+### In-game checklist
+
+On a copy of a save, in a changing room. ViceHook's own pipe (`[pipe] on=1` in its settings) can send keys to plugins during a test.
+
+1. The log shows: engine hooked, slot list filled, the scripts `checked OK`, slot type `31 -> 64 values`, and the menu pages with their rows.
+2. The character is visible and the game's own outfits have no padlocks. This is what broke at 72.
+3. Save, wear and delete, in a low slot, in one above 31, and in slot 64.
+4. Put an outfit above 10 in a trunk, and take it out.
+5. RENAME with the keyboard: accents, Ctrl+V, Backspace on an empty name, Esc, and an empty name.
+6. RENAME with a real controller: A, B, D-pad, View, Menu. Under VISE too.
+7. Pick one of the game's names with Tab and with View.
+8. After closing the window, the keys work in the game again, and the closing key did nothing in the wardrobe.
+9. Autosave, quit, load: all outfits and names are there.
+10. The same as Jason. **This was never done.**
+11. Reload the plugins (Insert): the log says `already running in this game`, and nothing crashes.
+
+## Files it writes
+
+All next to the `.asi`.
+
+| File | Format |
+|---|---|
+| `MoreOutfits.ini` | `[MoreOutfits]`, `outfits=64` (10 to 64), `rename=1`. Read once, at the start |
+| `saved_outfits_names.txt` | UTF-8, one `5AFC0001=name` per line, only added to. The last line for a label wins |
+| `MoreOutfits.log` | Text, always added to |
+| `MoreOutfits-LICENSE.txt` | The licences. They must come with every copy, and the zip holds only the plugin |
+
+If the names file is lost, those outfits read "Outfit". The outfits themselves are fine. `~ < > { } \ %` aren't allowed in names,
+because the game could read them as formatting.
+
+## Launchers and script hosts
+
+- **ViceHook 0.14** is the minimum in the package. 0.14 and 0.15 have no `textLabelGet`: the outfits work, but RENAME stays the game's list.
+- **VISE** and ViceHook without VISE both work. The plugin needs `getGameBase` from `ViceHook.dll`.
+- **Controllers under VISE:** `blockGameInput(2)` takes A, B and the D-pad away from the controller itself, so our own reading loses them
+  too. The plugin only uses it when it can't hold the controller back itself (`shield::has_pad`).
+- VISE also sends controller buttons to key handlers, as keys `0xC3` and up. `on_key` must not treat them as typing.
+- **larp-more-better** reads the keyboard itself, so `blockGameInput` isn't enough there. That is why `input_shield.h` exists.
+- Scripts sit at other addresses in each launcher. The search tries the usual range first and then a wider one.
+- larp-more-better and VODKA log every access violation, even a handled one. Use `peek` for memory that may go away.
+- The plugin stands down if Vausito's `saved_outfits.asi` or the old `WardrobePages.asi` is loaded.
+- There is no ViceMenu or Kerosene page.
+
+## Performance
+
+ViceMenu showed 0.000 ms a frame, because the work is on its own thread. The frame rates measured with and without the mod are in the README:
+no difference beyond normal variation. While you play, the search for a missing script runs at the lowest priority, in small pieces.
+
+## Known limits
+
+- **64 is the maximum** (`MOST` is 54). 68 still opened a normal wardrobe. At 72 the whole wardrobe broke: no character, padlocks, Wear did
+  nothing. 69 to 71 weren't tried. The cause isn't known. It isn't the engine's slot count: 44 outfits need 65 slots and work.
+- Never tested: the wardrobe as Jason; typed names on ViceHook 0.16 or newer without VISE; typed names on larp-more-better.
+- The trunk still holds five. That number is in the scripts and in the save's layout.
+- From reading the code, not seen in game:
+  - The worker writes the new lists and script bytes while the game runs, without stopping it.
+  - If `hook_engine` fails halfway on a write, the changes made before that stay in.
+  - If another mod's item search hook is unloaded later, ours still calls it.
+
+## Traps
+
+- **Don't make it unloadable.** The game runs our code from the start on. An early version crashed on a plugin reload, so the plugin now pins
+  itself, and a second copy does nothing.
+- Don't change scripts before the engine has the slots, or `shared` before `native`.
+- Don't free the old lists or the texts. The menus keep pointers to them.
+- `GetTickCount` made an early version fail on PCs that had been on for 25 to 50 days. Watch the first try of every timer.
+- The keys that close the window (Enter, Esc, Backspace, Ctrl) must be up before the game gets its keys back.
+- Alt+Tab must reach Windows, and must not switch the window from controller to keyboard.
+- `sites.h` came from Vausito's repo, and no generator for it is there or here. For another game build it has to be made again by hand.
+
+## Release steps
+
+1. Change the version in the `loaded` line in `src/moreoutfits.cpp`, and in `README.md` (zip name, link, Tested). There is no other version number
+   in the code.
+2. Run `build.bat`, then the offline tests and the checklist, with that exact file. `build\` isn't in git and can be older than the source.
+3. Make `more-outfits-<version>.zip`. The maintainer's packaging script does this. It refuses a plugin that contains private paths, and writes a
+   `.sha256` file. The zip holds only:
+   - `vicemod.json`: `id` (`more-outfits`), `name`, `version`, `author`, `game_build` (`1.0.2.1`), `needs.vicehook` (`0.14`)
+   - `asi/MoreOutfits.asi`
+4. Release it on GitHub as a prerelease. Tags so far look like `v0.3.1-preview`.
+5. Keep the warning about playing without the mod in every description.
+6. Never commit game files, saves, names files or logs.
+
+## Ideas dropped
+
+- **Changed game archives (0.1).** New slot items in the catalogues plus changed scripts, made on the player's PC. The menu still showed
+  only 11 rows, so it needed pages switched with keys. Outfits 11 and up from 0.1 don't carry over.
+- **Pages.** A trunk entry stores the menu row, not the slot, so changing the page changed what was in the trunk. 0.1.2 worked around it. With one long
+  list the problem is gone.
+- **A bigger trunk.** [Vausito](https://github.com/Vausito)'s Extended Trunk Outfits already does it. Whether the two work together wasn't checked.
+- **Fear of the "Outfit N" numbering.** The game keeps used numbers in a 32-bit mask. Past 32 it only skips some free numbers; it doesn't give
+  one out twice. This was read from the code and simulated.
