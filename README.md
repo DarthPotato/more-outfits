@@ -25,7 +25,8 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
   Outfits 11 and up weren't lost, only hidden.
 - If a script is still missing, the log says why, for example that another mod changed it.
 
-Tested on VODKA 0.9.0 with VISE 0.9.7, with the game's memory forced out of RAM: 0.3.2 showed 10 outfits, 0.3.3 showed all 64.
+Tested with the game's memory forced out of RAM. On VODKA 0.9.0 with VISE 0.9.7, 0.3.2 showed 10 outfits and 0.3.3 showed all 64.
+On larp-more-better 0.8.1 with ViceHook 0.13.0, 0.3.3 showed all 64 too.
 
 ## Install
 
@@ -51,7 +52,7 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 
 ## Tested
 
-On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.14.2), in a shop's changing room as Lucia:
+On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.13.0), in a shop's changing room as Lucia:
 all 64 slots filled; wearing, saving, deleting and the trunk, up to slot 64; autosave and reload. Renaming by keyboard was tested on
 VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. The game's names in 0.3.1: on VODKA with VISE 0.9.7, by keyboard and with a controller. Not tested: the wardrobe as Jason (his outfits did load and save), and
 typing names on ViceHook 0.16 or newer without VISE.
