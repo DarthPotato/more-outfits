@@ -3,7 +3,7 @@
 A ViceHook/VISE plugin (one `.asi`, C++) that gives each character up to 64 saved outfits instead of 10, with typed names.
 Everything happens in memory, for GTA VI 1.0.2.1 only.
 
-What players see is in [README.md](README.md). This file describes version 0.3.2. "Unverified" means nobody has confirmed
+What players see is in [README.md](README.md). This file describes version 0.3.3. "Unverified" means nobody has confirmed
 it in the game.
 
 The method and much of the code are Vausito's (MIT):
@@ -66,8 +66,10 @@ code differs, no hook goes in and the plugin does nothing.
 - 17 places in 4 scripts test "is this a saved outfit slot?". They get a wider test. The scripts are called `shared`, `native`,
   `b952` and `story` in `sites.h` and in the log.
 - No game bytes are stored in this repo. Each place is recognised by a hash (FNV-1a 64) of its bytes.
-- The worker thread finds the scripts by searching memory. It only reads pages that are already in RAM, so the game doesn't use
-  more memory because of the search.
+- The worker thread finds the scripts by searching memory. First it only reads pages that are in RAM. If `shared`, `native` or `story` is still
+  missing 10 seconds after the slots went in, `search_out` also reads pages Windows moved out (`QueryWorkingSetEx`: not valid, but flags not 0).
+  Pages never used (flags 0) are left alone, or the game would use more memory because of the search.
+- To test that: call `K32EmptyWorkingSet` on the game every 0.3 seconds while the save loads. 0.3.2 then misses `shared`, and the wardrobe stays at 10.
 - A script is changed after it has been in memory, unchanged, for 5 seconds. Writing while the game loads it crashes the game.
 - `shared` shows the slots, so it is only changed after `native`, which must accept them.
 - Scripts can be loaded again at another address. The worker checks all the time and repeats the work.

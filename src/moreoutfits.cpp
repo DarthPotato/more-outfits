@@ -415,18 +415,25 @@ static int state(const u8* base, const Script& s) {
 static u8* g_at[NS]; static DWORD g_since[NS]; static bool g_done[NS];
 #include "grow.h"
 
-// Looks for the missing scripts at every multiple of `step` in [a, end). Only pages already in RAM are read (reading the others
-// would make the game use more memory). calm: while playing, when only a script is missing that the game loads now and then: with the
+// Which pages the search reads. IN_RAM: only those in the game's working set. MOVED_OUT: also those Windows took out of it, which it does
+// when RAM is short: until 0.3.2 they were skipped, and no script was found on such a PC. Pages never used are left alone (reading them
+// would make the game use more memory), except by EVERY, for the case that Windows says nothing about a kind of memory.
+enum Pages { IN_RAM, MOVED_OUT, EVERY };
+static bool worth(ULONG_PTR flags, Pages which) { return (flags & 1) || which == EVERY || (which == MOVED_OUT && flags); }  // bit 0: in the working set; all 0: never used
+static u8* g_odd[NS]; static int g_same[NS]; static u32 g_out = 0;  // for the log: a script that looks like ours but was changed, how many places are as expected; pages out of RAM
+// Looks for the missing scripts at every multiple of `step` in [a, end). calm: while playing, when only a script is missing that the game loads now and then: with the
 // lowest priority and in small pieces, so that the game never waits for it.
-static void search_in(u64 a, u64 end, u64 step, bool calm) {
+static void search_in(u64 a, u64 end, u64 step, bool calm, Pages which) {
     static PSAPI_WORKING_SET_EX_INFORMATION w[1024]; static u8 who[1024]; int n = 0; u32 batches = 0; MEMORY_BASIC_INFORMATION m;
     auto flush = [&] {
         if (n && K32QueryWorkingSetEx(GetCurrentProcess(), w, n * sizeof w[0]))
             for (int i = 0; i < n; i++) {
                 int s = who[i]; const Block& b = g_blocks[g_scripts[s].first]; u8 q[16];
-                if (g_at[s] || !w[i].VirtualAttributes.Valid || !peek(w[i].VirtualAddress, q, 16) || fnv(q, 16) != b.pre) continue;
-                u8* base = (u8*)w[i].VirtualAddress - b.at;
-                if (state(base, g_scripts[s]) == 1) { g_at[s] = base; g_since[s] = GetTickCount(); say("script %s found at %p", g_scripts[s].name, base); }
+                const ULONG_PTR in = w[i].VirtualAttributes.Flags; if (!(in & 1) && in) g_out++;
+                if (g_at[s] || !worth(in, which) || !peek(w[i].VirtualAddress, q, 16) || fnv(q, 16) != b.pre) continue;
+                u8* base = (u8*)w[i].VirtualAddress - b.at; const int e = state(base, g_scripts[s]);
+                if (e == 1) { g_at[s] = base; g_since[s] = GetTickCount(); g_odd[s] = 0; say("script %s found at %p%s", g_scripts[s].name, base, in & 1 ? "" : " (it was not in RAM)"); }
+                else if (!e) { g_odd[s] = base; g_same[s] = 0; for (int k = g_scripts[s].first; k < g_scripts[s].first + g_scripts[s].count; k++) g_same[s] += look(base, g_blocks[k]) == 1; }
             }
         n = 0; if (++batches % (calm ? 4 : 64) == 0) Sleep(1);
     };
@@ -442,18 +449,35 @@ static void search_in(u64 a, u64 end, u64 step, bool calm) {
     }
     flush();
 }
-static void search(u64 a, u64 end, u64 step) {
-    const bool calm = g_at[0] && g_at[1] && g_at[3];
+static void search(u64 a, u64 end, u64 step, Pages which = IN_RAM) {
+    const bool calm = g_at[0] && g_at[1] && g_at[3]; g_out = 0;
 #ifdef MO_TEST
     FILETIME c, e, k0, u0, k1, u1; GetThreadTimes(GetCurrentThread(), &c, &e, &k0, &u0); ULONGLONG w = GetTickCount64();
 #endif
     if (calm) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
-    search_in(a, end, step, calm);
+    search_in(a, end, step, calm, which);
     if (calm) SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
 #ifdef MO_TEST
     GetThreadTimes(GetCurrentThread(), &c, &e, &k1, &u1); auto ms = [](FILETIME x, FILETIME y) { return (((u64)y.dwHighDateTime << 32 | y.dwLowDateTime) - ((u64)x.dwHighDateTime << 32 | x.dwLowDateTime)) / 10000; };
     say("perf: search step %llX calm %d: %llu ms, CPU %llu ms", step, calm, GetTickCount64() - w, ms(k0, k1) + ms(u0, u1));
 #endif
+}
+// The scripts the wardrobe needs (b952 is seldom loaded, and in RAM when it is) are not among the pages in RAM: look at the others as well.
+// Scripts were at multiples of 4 MB in nearly every game we saw, so that comes first and costs next to nothing. The finer searches may have
+// to fetch a lot from the page file: a few times only, and in Windows' background mode, so that the game's own reading goes first.
+// n: how often this was called since something went missing.
+static void search_out(u64 lo, u64 hi, int n) {
+    bool known = true; for (int s : {0, 1, 3}) known &= g_at[s] || g_odd[s];  // another mod changed the missing ones: nothing better to find
+    SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+    if (n == 5) search(0x10000, 0x7FFFFFFF0000ULL, 0x400000, EVERY);
+    else search(lo, hi, known ? 0x400000 : n == 11 ? 0x10000 : n == 3 || n == 8 ? 0x100000 : 0x400000, MOVED_OUT);
+    SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END);
+}
+static void why_missing(int s) {  // once, when a script is still missing after 4 minutes
+    const char* n = g_scripts[s].name;
+    if (s == 2) say("script %s not found after 4 minutes (normal, the game seldom loads it)", n);
+    else if (g_odd[s]) say("script %s not found after 4 minutes: the one at %p is not the original, %d of %d places are as expected (another mod changed it, or other game files)", n, g_odd[s], g_same[s], g_scripts[s].count);
+    else say("script %s not found after 4 minutes, still looking (%u of the places looked at last were not in RAM)", n, g_out);
 }
 static bool patch(int s) {
     const Script& c = g_scripts[s];
@@ -513,10 +537,11 @@ static DWORD WINAPI worker(LPVOID) {
     if (GetModuleHandleW(L"WardrobePages.asi")) { say("the old More Outfits 0.1 is still installed (WardrobePages.asi): nothing will be changed"); return 0; }
     if (!hook_engine()) return 0;
     ren::start(GetModuleHandleW(L"ViceHook.dll"));
-    DWORD t0 = GetTickCount(), scan = 0; bool warned = false;
+    DWORD t0 = GetTickCount(), scan = 0, filled = 0, out = 0; int outs = 0; bool begun = false, warned = false;
     for (;; Sleep(100)) {
         DWORD now = GetTickCount();
         if (!g_fills) continue;  // scripts are only changed once the engine has the slots
+        if (!begun) { begun = true; filled = out = now; }
         for (int s = 0; s < NS; s++) if (g_at[s]) {
             if (!g_extra) { if (!look(g_at[s], g_blocks[0])) g_at[s] = 0; continue; }  // 10 outfits: only the RENAME button changes
             int e = state(g_at[s], g_scripts[s]);
@@ -538,7 +563,9 @@ static DWORD WINAPI worker(LPVOID) {
         if (!g_at[0] && now - wide >= (now - t0 < 300000 ? 15000u : 60000u)) { search(0x10000, 0x7FFFFFFF0000ULL, 0x100000); wide = GetTickCount(); }
         bool odd = false; for (int s = 0; s < ns; s++) odd |= ((u64)g_at[s] & 0xFFFF) != 0;  // scripts at round addresses: the finer search would find nothing more
         if (missing && g_at[0] && (odd || !g_at[1] || !g_at[3]) && now - fine >= 180000) { search(lo, hi, 0x1000); fine = GetTickCount(); }
-        if (!warned && now - t0 > 240000) for (int s = 0; s < ns; s++) if (!g_at[s]) { warned = true; say("script %s not found after 4 minutes", g_scripts[s].name); }
+        const bool need = !g_at[0] || (ns > 1 && (!g_at[1] || !g_at[3]));
+        if (!need) outs = 0; else if (now - out >= (outs < 12 ? 10000u : 60000u)) { search_out(lo, hi, outs++); out = GetTickCount(); }
+        if (!warned && now - filled > 240000) for (int s = 0; s < ns; s++) if (!g_at[s]) { warned = true; why_missing(s); }
         static DWORD row = 0; if (now - row > 1000 && g_extra && g_done[0] && g_done[1]) { row = now; rows(); }  // rows last: everything behind them is ready
         static bool asked = false; if (g_asked && !asked) { asked = true; say("menu: the game asked for our rows"); }
         static DWORD ask = 0; if (now - ask > 3000) { ask = now; asked_report(); }
@@ -561,7 +588,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy does nothing"); return TRUE; }
         HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)worker, &self);
         ren::g_self = h; load_settings(); prepare();
-        say("More Outfits 0.3.2 loaded: %d saved outfits per character", g_total);
+        say("More Outfits 0.3.3 loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;

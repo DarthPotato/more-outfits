@@ -18,20 +18,21 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 > which can come within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for
 > outfits 32 and up in Vausito's mod. Keep a backup of your saves.
 
-## Changes in 0.3.2 preview
+## Changes in 0.3.3 preview
 
-- A blank, invalid or out-of-range outfit count now defaults to 64. Valid counts from 10 to 64 still apply.
-- Adding a custom name keeps it separate from the previous name even if the file has no final line break.
+- Fixed: on a PC that is short on RAM the wardrobe could stay at 10 outfits. The log then says `script shared not found after 4 minutes`.
+  The mod only looked for the game's scripts in memory that was in RAM; it now also finds them when Windows has moved them out.
+  Outfits 11 and up weren't lost, only hidden.
+- If a script is still missing, the log says why, for example that another mod changed it.
 
-Both fixes passed offline tests. In the game, 0.3.2 was run on VODKA 0.9.2 with VISE 0.9.9: saving an outfit in the extra slots, renaming
-and paging worked. The other in-game results below are from earlier builds.
+Tested on VODKA 0.9.0 with VISE 0.9.7, with the game's memory forced out of RAM: 0.3.2 showed 10 outfits, 0.3.3 showed all 64.
 
 ## Install
 
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop [`more-outfits-0.3.2.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.2-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.3.3.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.3-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 

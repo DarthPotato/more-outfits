@@ -72,5 +72,23 @@ int main(int argc, char** argv) {
         OK(ren::find(ren::KEY+2) && !strcmp(ren::find(ren::KEY+2),"Second"));
         printf("AUDIT final newline=%d first='%s' second='%s'\n",*eol!=0,ren::find(ren::KEY+1),ren::find(ren::KEY+2)?ren::find(ren::KEY+2):"MISSING");
     }
+    {   // scripts Windows took out of RAM (0.3.2 and older found none of them), memory never used, a script changed by another mod
+        std::string dir = argv[1]; dir.resize(dir.find_last_of("/\\") + 1); set(64);
+        std::vector<u8> s[4] = {file((dir + "shared.zscript").c_str()), f, file((dir + "antiqueintro.zscript").c_str()), file((dir + "gamemodes.zscript").c_str())};
+        const u64 MB4 = 0x400000, SIZE = 64 * MB4; u8* area = (u8*)VirtualAlloc((void*)0x1640000000, SIZE, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); OK(area != 0);
+        u8* at[4]; u8* p = area; for (int k = 0; k < 4; k++) { OK(s[k].size() > 0x1000); at[k] = p; memcpy(p, s[k].data(), s[k].size()); p += (s[k].size() + MB4 - 1) & ~(MB4 - 1); }
+        auto forget = [] { for (int k = 0; k < 4; k++) g_at[k] = g_odd[k] = 0; };
+        auto found = [&] { int n = 0; for (int k = 0; k < 4; k++) n += g_at[k] == at[k]; return n; };
+        auto used = [&] { int n = 0; for (u8* q = p; q < area + SIZE; q += 4096) { PSAPI_WORKING_SET_EX_INFORMATION w = {q}; K32QueryWorkingSetEx(GetCurrentProcess(), &w, sizeof w); n += w.VirtualAttributes.Flags != 0; } return n; };
+        const u64 lo = 0x1000000000ULL, hi = 0x4000000000ULL;
+        forget(); search(lo, hi, 0x10000); OK(found() == 4);
+        K32EmptyWorkingSet(GetCurrentProcess()); forget(); search(lo, hi, 0x10000); OK(found() == 0 && g_out > 0);
+        search_out(lo, hi, 0); OK(found() == 4);
+        K32EmptyWorkingSet(GetCurrentProcess()); forget(); search_out(lo, hi, 11); OK(found() == 4); OK(used() == 0);  // the finest search: still nothing touched that was never used
+        K32EmptyWorkingSet(GetCurrentProcess()); forget(); search_out(lo, hi, 5); OK(found() == 4); OK(used() <= 4 * 64);
+        const Block& last = g_blocks[g_scripts[0].first + 9]; at[0][last.at + 5] ^= 1; forget(); search(lo, hi, 0x10000); OK(!g_at[0] && g_odd[0] == at[0] && g_same[0] == 9 && found() == 3); why_missing(0); why_missing(2);
+        at[0][last.at + 5] ^= 1; search(lo, hi, 0x10000); OK(g_at[0] == at[0] && !g_odd[0]);
+        VirtualFree(area, 0, MEM_RELEASE); forget();
+    }
     printf(bad ? "%d FAILED\n" : "PASS\n", bad); return bad != 0;
 }
