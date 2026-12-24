@@ -1,4 +1,4 @@
-// From Vausito's More Saved Outfits and Rename 1.1.0 (MIT, see LICENSE-Vausito). Changed: room for 64 outfits, typing with a controller.
+// From Vausito's More Saved Outfits and Rename 1.1.0 (MIT, see LICENSE-Vausito). Changed: room for 64 outfits, typing with a controller, the game's own names in the window (preset.h).
 // RENAME with a free text. The game keeps a name as a 32-bit text label, never as text. So a typed name gets a label of ours
 // (0x5AFC0001, 0x5AFC0002...: a new one each time, so that an older save keeps its own names), saved by the game like its own;
 // the text is in saved_outfits_names.txt. The game finds every text with one function, called from two places: there we answer
@@ -103,6 +103,15 @@ static Case* cases(u32 who, int* n) {
     return 0;
 }
 static Case* one(u32 who, u32 slot) { int n; Case* c = cases(who, &n); for (int i = 0; c && i < n; i++) if (c[i].slot == slot) return &c[i]; return 0; }
+static u32 free_number(u32 who, u32 slot, u32 name) {  // the first one no other outfit with this name has, as the game does
+    u32 num = 0;
+    __try {
+        int n = 0; Case* a = cases(who, &n); bool taken[128] = {false};
+        for (int i = 0; a && i < n; i++) if (a[i].slot != slot && a[i].name == name && a[i].number < 128) taken[a[i].number] = true;
+        while (num < 127 && taken[num]) num++;
+    } __except (EXCEPTION_EXECUTE_HANDLER) { num = 0; }
+    return num;
+}
 static bool used(u32* k, int* n, int cap) {  // every label of ours in the storage
     *n = 0;
     __try { static const u32 W[2] = {0x072B3FF4, 0xD058819F}; for (u32 w : W) { int m; Case* c = cases(w, &m); for (int i = 0; c && i < m; i++) if ((c[i].name & 0xFFFF0000) == KEY && *n < cap) k[(*n)++] = c[i].name; } return true; }
@@ -128,12 +137,7 @@ static bool open(u32 who, u32 item) {  // game thread: RENAME pressed
 static void apply() {  // game thread
     __try {
         Case* c = one(g_who, g_slot); if (!c || !c->name) { say("rename: the outfit is gone"); return; }
-        u32 num = 0;
-        if (g_new == GENERIC) {  // first free number, as the game does
-            int n; Case* a = cases(g_who, &n); bool taken[128] = {false};
-            for (int i = 0; i < n; i++) if (a + i != c && a[i].name == GENERIC && a[i].number < 128) taken[a[i].number] = true;
-            while (num < 127 && taken[num]) num++;
-        }
+        const u32 num = (g_new & 0xFFFF0000) == KEY ? 0 : free_number(g_who, g_slot, g_new);
         ((SetCase)(g_game + R_SETNUM))(g_who, g_slot, num); ((SetCase)(g_game + R_SETNAME))(g_who, g_slot, g_new);
         g_draw = c->name == g_new; say("rename: %08X %08X, name %08X -> %08X number %u%s", g_who, g_slot, g_was, g_new, num, g_draw ? "" : " NOT TAKEN");
     } __except (EXCEPTION_EXECUTE_HANDLER) { say("rename: error while writing the name"); }
@@ -217,7 +221,8 @@ static void paste(std::wstring t) {
     g_dead = 0; for (wchar_t c : t) insert(c == L'\t' ? L' ' : c);
 }
 namespace pad { extern bool g_on; }
-static int g_done = 0;  // 1 = Enter, 2 = Esc
+namespace pre { extern bool g_on; static void read(); static void open(); static void press(int dx, int dy, bool take, bool back); }
+static int g_done = 0;  // 1 = Enter, 2 = Esc, 3 = one of the game's names
 // The game's own BACK keys (Ctrl and Backspace on LMB) leave the box too, but only once there is no text left. Backspace: a new press,
 // so that holding it down to clear the name does not close the box. Ctrl: when it is let go with no other key in between, for Ctrl+V.
 static bool g_ctrl = false;
@@ -232,6 +237,12 @@ static void on_key(DWORD vk, WORD, BYTE scan, BOOL, BOOL, BOOL was, BOOL up) {
     if (!was) g_fresh[vk] = true;
     pad::g_on = false;
     if (!g_fresh[vk] || g_done) return;  // held since before the box opened (the RENAME key itself)
+    if (pre::g_on) {  // the list of the game's names
+        if (is_ctrl(vk)) return;
+        if (vk == VK_UP || vk == VK_DOWN || vk == VK_LEFT || vk == VK_RIGHT) pre::press(vk == VK_RIGHT ? 1 : vk == VK_LEFT ? -1 : 0, vk == VK_DOWN ? 1 : vk == VK_UP ? -1 : 0, false, false);
+        else if (!was) pre::press(0, 0, vk == VK_RETURN, vk == VK_ESCAPE || vk == VK_BACK || vk == VK_TAB);
+        return;
+    }
     if (is_ctrl(vk)) { if (!was) g_ctrl = true; return; }
     g_ctrl = false;
     if (vk == 'V' && REN_HELD(VK_CONTROL) && !REN_HELD(VK_MENU)) { if (!was) paste(REN_CLIPBOARD()); return; }
@@ -244,21 +255,21 @@ static void on_key(DWORD vk, WORD, BYTE scan, BOOL, BOOL, BOOL was, BOOL up) {
         case VK_RIGHT: if (g_all) g_caret = g_text.size(); else if (g_caret < g_text.size()) g_caret++; g_all = false; return;
         case VK_HOME: case VK_UP: g_caret = 0; g_all = false; return;
         case VK_END: case VK_DOWN: g_caret = g_text.size(); g_all = false; return;
-        case VK_TAB: return;
+        case VK_TAB: if (!was) { g_dead = 0; pre::open(); } return;
     }
     if (vk < 0xC3 || vk > 0xDA) type(vk, scan);  // not the pad's buttons
 }
 // The box in the game's language (UTF-8, as bytes); English for the languages not listed. "Saved Outfits" and "Outfit" are the game's own
 // words when it gives them. %s: "Outfit".
-struct Words { const char *code, *page, *title, *hint, *save, *enter, *back, *esc, *del, *space, *type; };
+struct Words { const char *code, *page, *title, *hint, *save, *enter, *back, *esc, *del, *space, *type, *names; };
 static const Words WORDS[] = {
-    {"en", "SAVED OUTFITS", "RENAME OUTFIT", "Leave it empty for \"%s 1, 2, 3...\"", "SAVE", "ENTER", "BACK", "ESC", "DELETE", "SPACE", "TYPE"},
-    {"fr", "TENUES ENREGISTR\u00C9ES", "RENOMMER LA TENUE", "Laisser vide pour \u00AB %s 1, 2, 3... \u00BB", "ENREGISTRER", "ENTR\u00C9E", "RETOUR", "\u00C9CHAP", "EFFACER", "ESPACE", "\u00C9CRIRE"},
-    {"de", "GESPEICHERTE OUTFITS", "OUTFIT UMBENENNEN", "Leer lassen f\u00FCr \"%s 1, 2, 3...\"", "SPEICHERN", "EINGABE", "ZUR\u00DCCK", "ESC", "L\u00D6SCHEN", "LEERZEICHEN", "EINGEBEN"},
-    {"it", "COMPLETI SALVATI", "RINOMINA COMPLETO", "Lascia vuoto per \"%s 1, 2, 3...\"", "SALVA", "INVIO", "INDIETRO", "ESC", "CANCELLA", "SPAZIO", "SCRIVI"},
-    {"es", "CONJUNTOS GUARDADOS", "CAMBIAR NOMBRE DEL CONJUNTO", "D\u00E9jalo vac\u00EDo para \"%s 1, 2, 3...\"", "GUARDAR", "INTRO", "ATR\u00C1S", "ESC", "BORRAR", "ESPACIO", "ESCRIBIR"},
-    {"mx", "CONJUNTOS GUARDADOS", "CAMBIAR NOMBRE DEL CONJUNTO", "D\u00E9jalo vac\u00EDo para \"%s 1, 2, 3...\"", "GUARDAR", "INTRO", "ATR\u00C1S", "ESC", "BORRAR", "ESPACIO", "ESCRIBIR"},
-    {"pt", "TRAJES SALVOS", "RENOMEAR TRAJE", "Deixe vazio para \"%s 1, 2, 3...\"", "SALVAR", "ENTER", "VOLTAR", "ESC", "APAGAR", "ESPA\u00C7O", "DIGITAR"},
+    {"en", "SAVED OUTFITS", "RENAME OUTFIT", "Leave it empty for \"%s 1, 2, 3...\"", "SAVE", "ENTER", "BACK", "ESC", "DELETE", "SPACE", "TYPE", "PRESET NAMES"},
+    {"fr", "TENUES ENREGISTR\u00C9ES", "RENOMMER LA TENUE", "Laisser vide pour \u00AB %s 1, 2, 3... \u00BB", "ENREGISTRER", "ENTR\u00C9E", "RETOUR", "\u00C9CHAP", "EFFACER", "ESPACE", "\u00C9CRIRE", "NOMS DU JEU"},
+    {"de", "GESPEICHERTE OUTFITS", "OUTFIT UMBENENNEN", "Leer lassen f\u00FCr \"%s 1, 2, 3...\"", "SPEICHERN", "EINGABE", "ZUR\u00DCCK", "ESC", "L\u00D6SCHEN", "LEERZEICHEN", "EINGEBEN", "VORGEGEBENE NAMEN"},
+    {"it", "COMPLETI SALVATI", "RINOMINA COMPLETO", "Lascia vuoto per \"%s 1, 2, 3...\"", "SALVA", "INVIO", "INDIETRO", "ESC", "CANCELLA", "SPAZIO", "SCRIVI", "NOMI DEL GIOCO"},
+    {"es", "CONJUNTOS GUARDADOS", "CAMBIAR NOMBRE DEL CONJUNTO", "D\u00E9jalo vac\u00EDo para \"%s 1, 2, 3...\"", "GUARDAR", "INTRO", "ATR\u00C1S", "ESC", "BORRAR", "ESPACIO", "ESCRIBIR", "NOMBRES DEL JUEGO"},
+    {"mx", "CONJUNTOS GUARDADOS", "CAMBIAR NOMBRE DEL CONJUNTO", "D\u00E9jalo vac\u00EDo para \"%s 1, 2, 3...\"", "GUARDAR", "INTRO", "ATR\u00C1S", "ESC", "BORRAR", "ESPACIO", "ESCRIBIR", "NOMBRES DEL JUEGO"},
+    {"pt", "TRAJES SALVOS", "RENOMEAR TRAJE", "Deixe vazio para \"%s 1, 2, 3...\"", "SALVAR", "ENTER", "VOLTAR", "ESC", "APAGAR", "ESPA\u00C7O", "DIGITAR", "NOMES DO JOGO"},
 };
 static const Words* g_words = WORDS;
 static u32 joaat(const char* s) { u32 h = 0; for (; *s; s++) { h += (u8)*s; h += h << 10; h ^= h >> 6; } h += h << 3; h ^= h >> 11; return h + (h << 15); }
@@ -297,6 +308,7 @@ static float key(const char* name, const char* cap, float right, float at = 1024
     text(g_title, cap, x + (kw - wide_of(g_title, cap, 8.5f)) / 2, y + kh / 2 + 4.25f * g_k, 8.5f, 0x15131BFF);
     const float lx = x - px(13) - wide_of(g_title, name, 19); text(g_title, name, lx, px(at + 22), 19, 0xFFFFFFFF); return lx;
 }
+#include "preset.h"
 #include "pad.h"
 static bool screen(SIZE* s) { RECT c = {}; HWND w = GetForegroundWindow(); if (!w || !GetClientRect(w, &c)) return false; s->cx = c.right; s->cy = c.bottom; return true; }
 #ifndef REN_SCREEN  // the tests give their own
@@ -321,8 +333,9 @@ static void draw() {
     char n[16]; snprintf(n, sizeof n, "%d", (int)g_text.size()); const float ny = y + px(190); text(g_plain, n, x + px(4), ny, 18, 0xFFFFFFFF);
     snprintf(n, sizeof n, "/  %d", MAXLEN); const float nx = x + px(4) + wide_of(g_plain, "24", 18) + px(14); text(g_plain, n, nx, ny, 18, 0x8D8A94FF);
     float hc = 16; const float hw = wide_of(g_plain, g_hint, hc), hr = x + W - nx - px(80); if (hw > hr) hc *= hr / hw; text(g_plain, g_hint, x + W, ny, hc, 0xA9A6B1FF, 2);
-    if (pad::g_on) pad::draw(x, y + px(222), W);
-    else key(g_words->save, g_words->enter, key(g_words->back, g_words->esc, g_w - px(40)) - px(28));
+    if (pre::g_on) pre::draw(x, y + px(222), W, pad::g_on);
+    else if (pad::g_on) pad::draw(x, y + px(222), W);
+    else key(g_words->names, "TAB", key(g_words->save, g_words->enter, key(g_words->back, g_words->esc, g_w - px(40)) - px(28)) - px(28));
 }
 
 // Worker thread: a label of ours in the storage without a text (names file lost) reads "Outfit", not a blank row.
@@ -338,13 +351,14 @@ static void begin() {
     language();
     std::wstring page = wide(game_text(0xC2C6A68B, g_words->page)); if (!page.empty()) CharUpperW(&page[0]); g_page = utf8(page);  // "Saved Outfits"
     char h[256]; snprintf(h, sizeof h, g_words->hint, game_text(GENERIC, "Outfit").c_str()); g_hint = h;
-    g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; memset(g_fresh, 0, sizeof g_fresh);
+    g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; pre::g_on = false; memset(g_fresh, 0, sizeof g_fresh);
     char b[256] = ""; const char* t = find(g_was); if (!t && g_was != GENERIC && V.textLabelGet(g_was, b, sizeof b) > 0) t = b;
-    if (t) g_text = clean(wide(t)); g_caret = g_text.size(); g_all = !g_text.empty(); pad::begin();
+    if (t) g_text = clean(wide(t)); g_caret = g_text.size(); g_all = !g_text.empty(); pad::begin(); pre::read();
     shield::hold(300); int n = shield::up(g_game); say("rename: box opened, %d input functions held", n);
     InterlockedExchange(&g_state, OPEN);
 }
 static void finish() {
+    if (g_done == 3) { g_done = 0; if (g_state == OPEN) InterlockedExchange(&g_state, READY); return; }  // pre::pick() has set g_new
     std::wstring t = clean(g_text); std::string u = utf8(t); const char* old = find(g_was);
     if (g_done == 2 || (old && u == old)) { g_done = 0; InterlockedExchange(&g_state, CANCEL); return; }
     if (t.empty()) g_new = GENERIC;

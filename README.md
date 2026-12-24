@@ -6,12 +6,13 @@ files are changed, and your existing save works.
 
 - **64 outfits each**, or any number from 10 to 64.
 - **Type your own names** with RENAME, up to 24 characters. With a controller you get an on-screen keyboard.
+- **Or pick one of the game's names**: Tab, or View on a controller, shows the game's own list in the same window.
 - **The trunk works too:** any of the 64 can go in it. The trunk itself still holds five.
 - **No measurable frame rate cost** in our tests, see below.
 
 **The method, the RENAME window and much of the code are [Vausito](https://github.com/Vausito)'s**, from
-[More Saved Outfits and Rename](https://github.com/Vausito/more-saved-outfits-and-rename) (MIT). New here: outfits 32 to 64 and
-typing with a controller. Outfits 11 to 31 use the same slots in both mods. Install only one of them.
+[More Saved Outfits and Rename](https://github.com/Vausito/more-saved-outfits-and-rename) (MIT). New here: outfits 32 to 64,
+typing with a controller, and the game's names in the RENAME window. Outfits 11 to 31 use the same slots in both mods. Install only one of them.
 
 > **Never start the game without the mod once you use outfits 11 and up.** Without it the game drops them at its next autosave,
 > which can come within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for
@@ -22,7 +23,7 @@ typing with a controller. Outfits 11 to 31 use the same slots in both mods. Inst
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop [`more-outfits-0.3.0.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.0-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.3.1.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.1-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 
@@ -43,7 +44,7 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 
 On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.14.2), in a shop's changing room as Lucia:
 all 64 slots filled; wearing, saving, deleting and the trunk, up to slot 64; autosave and reload. Renaming by keyboard was tested on
-VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. Not tested: the wardrobe as Jason (his outfits did load and save), and
+VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. Picking the game's names in 0.3.1: on VODKA, by keyboard and with simulated controller presses. Not tested: the wardrobe as Jason (his outfits did load and save), and
 typing names on ViceHook 0.16 or newer without VISE.
 
 Frame rate, standing in the shop, one run each: larp-more-better 24.8 fps with the mod and 25.0 without; VODKA 26.8 with and 25.2

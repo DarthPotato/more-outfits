@@ -1,10 +1,10 @@
 // Typing a name with a controller: a small keyboard under the text. D-pad or left stick: move; A: type; X: delete; Y: space;
-// LB / RB: small letters, accents, capitals; Menu: save; B: back. Shown once a pad button is pressed, gone with the first key.
+// LB / RB: small letters, accents, capitals; View: the game's own names (preset.h); Menu: save; B: back. Shown once a pad button is pressed, gone with the first key.
 // The buttons are the ones the game reads itself (GameInput, input_shield.h), so a pad that works in the game works here.
 // Included in the middle of rename.h.
 #pragma once
 namespace pad {
-enum { MENU = 1, A = 4, B = 8, X = 0x10, Y = 0x20, UP = 0x40, DOWN = 0x80, LEFT = 0x100, RIGHT = 0x200, LB = 0x400, RB = 0x800 };
+enum { MENU = 1, VIEW = 2, A = 4, B = 8, X = 0x10, Y = 0x20, UP = 0x40, DOWN = 0x80, LEFT = 0x100, RIGHT = 0x200, LB = 0x400, RB = 0x800 };
 static const int COLS = 10, ROWS = 4, PAGES = 4;
 static const std::wstring KEYS[PAGES] = {
     L"ABCDEFGHIJKLMNOPQRSTUVWXYZ&'-.0123456789",
@@ -25,6 +25,8 @@ static bool held() {  // box closed: is a button that closes it still down?
     return g_was != 0xFFFFFFFF && (g_was & (MENU | A | B));
 }
 static void press(unsigned b) {
+    if (pre::g_on) { pre::press(b & RIGHT ? 1 : b & LEFT ? -1 : 0, b & DOWN ? 1 : b & UP ? -1 : 0, (b & A) != 0, (b & (B | VIEW)) != 0); return; }
+    if (b & VIEW) { g_dead = 0; pre::open(); return; }
     if (b & (UP | DOWN | LEFT | RIGHT)) {
         int c = g_at % COLS, r = g_at / COLS;
         if (b & LEFT) c = (c + COLS - 1) % COLS; else if (b & RIGHT) c = (c + 1) % COLS;
@@ -44,7 +46,7 @@ static void tick() {
     unsigned b = now & ~g_was; g_was = now;
     if (b) g_again = t + 400; else if ((now & repeat) && t >= g_again) { b = now & repeat; g_again = t + 90; }
     if (!b || g_done) return;
-    if (!g_on) { g_on = true; if (!(b & (MENU | B))) return; }  // the first press only shows the keyboard
+    if (!g_on) { g_on = true; if (!(b & (MENU | B | VIEW)) && !pre::g_on) return; }  // the first press only shows the keyboard
     press(b);
 }
 static void draw(float x, float y, float W) {
@@ -56,6 +58,6 @@ static void draw(float x, float y, float W) {
     }
     float r = g_w - px(40); const float sp = px(28);
     r = key(g_words->back, "B", r) - sp; r = key(g_words->save, "MENU", r) - sp; r = key("Aa", "RB", r) - sp;
-    r = key(g_words->space, "Y", r) - sp; r = key(g_words->del, "X", r) - sp; key(g_words->type, "A", r);
+    r = key(g_words->space, "Y", r) - sp; r = key(g_words->del, "X", r) - sp; r = key(g_words->type, "A", r) - sp; key(g_words->names, "VIEW", r);
 }
 }

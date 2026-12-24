@@ -552,7 +552,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy does nothing"); return TRUE; }
         HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)worker, &self);
         ren::g_self = h; load_settings(); prepare();
-        say("More Outfits 0.3.0 loaded: %d saved outfits per character", g_total);
+        say("More Outfits 0.3.1 loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;

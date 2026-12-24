@@ -38,5 +38,15 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 30; i++) push(pad::A); OK(g_text.size() == MAXLEN); push(pad::MENU); OK(ren::g_done == 1); ren::g_done = 0; shield::note(std::vector<unsigned>{pad::MENU, 0, 0, 0, 0, 0, 0}.data()); OK(pad::held()); shield::note(std::vector<unsigned>(7).data()); OK(!pad::held()); g_state = OPEN; on_key('A', 0, 0x1E, 0, 0, 0, 0); OK(!pad::g_on);
     for (auto& s : pad::KEYS) { OK(s.size() == pad::COLS * pad::ROWS); for (wchar_t c : s) OK(allowed(c)); }
     unsigned st[7] = {0}; float y = -1; memcpy(st + 4, &y, 4); shield::note(st); unsigned now; OK(pad::read(&now) && now == pad::DOWN && !pad::read(&now));
+    // the game's own names
+    V.textLabelGet = [](uint32_t k, char* b, int n) { for (auto& p : pre::ALL) if (p.name == k) return snprintf(b, n, "Name %08X", k); return 0; };
+    pre::read(); for (u32 who : {0x072B3FF4u, 0xD058819Fu}) { ren::g_who = who; ren::g_was = 0x5A23B5D0; pre::open(); OK(pre::g_on && pre::g_list.size() == 26); OK(pre::g_list[pre::g_at].name == 0x5A23B5D0);
+        bool j = false, l = false; for (auto& c : pre::g_list) { j |= c.name == 0xFDEFFEF1; l |= c.name == 0x59D2B6B9; } OK(j == (who == 0x072B3FF4) && l == !j); }
+    OK(pre::shown(GENERIC, "Outfit", 0) == "Outfit 1" && pre::shown(1, "Denim", 0) == "Denim" && pre::shown(1, "Denim", 1) == "Denim 2");
+    for (int s = 0; s < 26; s++) { int a = s; for (int d = 0; d < 9; d++) { pre::g_at = s; pre::move(d % 3 - 1, 0); OK(pre::g_at >= 0 && pre::g_at < 26 && pre::g_at / 3 == s / 3); pre::g_at = s; pre::move(0, d % 3 - 1); OK(pre::g_at >= 0 && pre::g_at < 26 && pre::g_at % 3 == s % 3); }
+        pre::g_at = a; for (int d = 0; d < (s % 3 == 2 ? 8 : 9); d++) pre::move(0, 1); OK(pre::g_at == s); }
+    ren::g_text = L"abc"; ren::g_done = 0; ren::g_state = OPEN; pre::g_on = false; ren::on_key(VK_TAB, 0, 0, 0, 0, 0, 0); OK(pre::g_on); ren::on_key(VK_TAB, 0, 0, 0, 0, 0, 1); ren::on_key(VK_ESCAPE, 0, 0, 0, 0, 0, 0); OK(!pre::g_on && !ren::g_done && ren::g_text == L"abc"); ren::on_key(VK_ESCAPE, 0, 0, 0, 0, 0, 1);
+    ren::on_key(VK_TAB, 0, 0, 0, 0, 0, 0); pre::g_at = 0; ren::on_key(VK_RIGHT, 0, 0, 0, 0, 0, 0); ren::on_key(VK_RETURN, 0, 0, 0, 0, 0, 0); OK(ren::g_done == 3 && ren::g_new == 0xA1C4C511); ren::finish(); OK(ren::g_state == READY && !ren::g_done);
+    ren::g_state = OPEN; pre::g_on = false; pad::begin(); push(0); push(pad::VIEW); OK(pre::g_on && pad::g_on); push(pad::DOWN); push(pad::B); OK(!pre::g_on && !ren::g_done); push(pad::VIEW); pre::g_at = 0; push(pad::A); OK(ren::g_done == 3 && ren::g_new == GENERIC); ren::g_done = 0; ren::g_state = CLOSED;
     printf(bad ? "%d FAILED\n" : "PASS\n", bad); return bad != 0;
 }
