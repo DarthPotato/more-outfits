@@ -3,7 +3,7 @@
 A ViceHook/VISE plugin (one `.asi`, C++) that gives each character up to 64 saved outfits instead of 10, with typed names.
 Everything happens in memory, for GTA VI 1.0.2.1 only.
 
-What players see is in [README.md](README.md). This file describes version 0.3.1. "Unverified" means nobody has confirmed
+What players see is in [README.md](README.md). This file describes version 0.3.2. "Unverified" means nobody has confirmed
 it in the game.
 
 The method and much of the code are Vausito's (MIT):

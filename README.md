@@ -23,7 +23,8 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 - A blank, invalid or out-of-range outfit count now defaults to 64. Valid counts from 10 to 64 still apply.
 - Adding a custom name keeps it separate from the previous name even if the file has no final line break.
 
-Both fixes passed offline regression tests. The in-game results below are from earlier builds.
+Both fixes passed offline tests. In the game, 0.3.2 was run on VODKA 0.9.2 with VISE 0.9.9: saving an outfit in the extra slots, renaming
+and paging worked. The other in-game results below are from earlier builds.
 
 ## Install
 
