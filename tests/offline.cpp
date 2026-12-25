@@ -1,11 +1,11 @@
-// Offline tests: the longer enum on the real script file, the slot numbers, typing with a pad. offline.exe <native.zscript>
+// Offline tests: the longer enum on the real script file, the slot numbers, typing with a pad. offline.exe <native.zscript> [the game's exe]
 #define REN_SCREEN test_screen
 #define NOMINMAX
 #include <windows.h>
 static bool test_screen(SIZE* s) { s->cx = 1920; s->cy = 1080; return true; }
 #include "../src/moreoutfits.cpp"
 static int bad = 0;
-#define OK(x) do { bool k = (x); if (!k) { bad++; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
+#define OK(x) do { bool ok_ = (x); if (!ok_) { bad++; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
 static std::vector<u8> file(const char* f) { FILE* i = fopen(f, "rb"); std::vector<u8> v; if (!i) return v; fseek(i, 0, SEEK_END); v.resize(ftell(i)); rewind(i); fread(v.data(), 1, v.size(), i); fclose(i); return v; }
 static u8* load(const std::vector<u8>& f) { u8* m = (u8*)VirtualAlloc(0, f.size(), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); memcpy(m, f.data(), f.size()); *(u64*)(m + grow::TYPE + 40) = (u64)m + grow::LINK; return m; }
 static void set(int total) { g_total = total; g_extra = total - 10; g_limit = g_extra ? g_new[g_extra - 1] - SLOT_BASE + 1 : 0; prepare(); }
@@ -13,6 +13,46 @@ static std::vector<u32> read_enum(u8* m) {  // as the script machine does: point
     u8* p = *(u8**)(m + grow::TYPE + 40); u32 n = *(u32*)(m + grow::TYPE + 48); u32 link = *(u32*)p; std::vector<u32> v(n); memcpy(v.data(), m + grow::POOL + link, 4 * n); return v;
 }
 static void push(unsigned b) { shield::note(std::vector<unsigned>{b, 0, 0, 0, 0, 0, 0}.data()); ren::pad::tick(); shield::note(std::vector<unsigned>(7).data()); ren::pad::tick(); }
+// The item search as another mod would answer it.
+static u8 g_fake[2][0x60]; static volatile LONG g_calls[2];
+template <int N> static u8* fake_find(void*, u32 id) { InterlockedIncrement(&g_calls[N]); for (u32 x : ITEMS) if (x == id) { *(u32*)(g_fake[N] + 0xC) = TYPE_OUTFIT; return g_fake[N]; } return 0; }
+static void jump_to(u8* at, void* to) { const u8 j[6] = {0xFF, 0x25, 0, 0, 0, 0}; memcpy(at, j, 6); memcpy(at + 6, &to, 8); }
+static u8* target(u8* at) { int d; memcpy(&d, at + 1, 4); return at + 5 + d; }
+static u8* map_exe(const char* name, size_t* size) {
+    std::vector<u8> f = file(name); if (f.size() < 0x1000) return 0;
+    auto* nt = (IMAGE_NT_HEADERS64*)&f[*(u32*)&f[0x3C]]; auto* s = IMAGE_FIRST_SECTION(nt); *size = nt->OptionalHeader.SizeOfImage;
+    u8* m = (u8*)VirtualAlloc(0, *size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE);
+    for (int i = 0; m && i < nt->FileHeader.NumberOfSections; i++, s++) memcpy(m + s->VirtualAddress, &f[s->PointerToRawData], std::min(s->SizeOfRawData, s->Misc.VirtualSize));
+    return m;
+}
+static void engine_test(const char* exe) {  // on a copy of the game's code; nothing of the game runs
+    size_t size = 0; u8* m = map_exe(exe, &size); OK(m != 0); if (!m) return;
+    std::vector<u8> before(m, m + size); g_game = m; OK(hook_engine());
+    int calls = 0; for (u32 r : R_FIND) calls += target(m + r) == g_page + 16; OK(calls == NF);
+    size_t odd = 0; for (size_t i = 0; i < size; i++) if (m[i] != before[i]) {
+        bool ours = i >= R_CALL && i < R_CALL + 5; for (u32 r : R_FIND) ours |= i > r && i < r + 5ull; for (u64 r : R_OWN) ours |= i >= r && i < r + 5; for (u64 r : R_UNL) ours |= i >= r && i < r + 5; odd += !ours; }
+    OK(!odd); OK(!memcmp(m + R_ITEM, &before[R_ITEM], 64));  // nothing else changed, the function itself least of all
+    set(64); const u32 mine = ITEM_BASE | (g_new[g_extra - 1] & 0xFFFF); int db = 0; auto ask = [&](u32 id) { return ((FindItem)target(m + R_FIND[7]))(&db, id); };
+    jump_to(m + R_ITEM, (void*)fake_find<0>); OK(ask(mine) && *(u32*)(ask(mine) + 8) == mine && *(u32*)(ask(mine) + 0x28) == g_new[g_extra - 1] && ask(ITEMS[0]) == g_fake[0] && !ask(0x12345678)); OK(g_calls[0] > 0);
+    memcpy(m + R_ITEM, &before[R_ITEM], 14); jump_to(m + R_ITEM, (void*)fake_find<1>);  // the other mod takes its jump off, a third one puts its own there
+    OK(ask(mine) && ask(ITEMS[0]) == g_fake[1] && !ask(0x12345678)); OK(g_calls[1] > 0);
+    g_game = m; memcpy(m + R_FIND[3], "\x90\x90\x90\x90\x90", 5); g_db = 0; g_game = 0; VirtualFree(m, 0, MEM_RELEASE);
+    printf("engine: %d calls redirected, another mod's jumps make no difference\n", calls);
+}
+static volatile LONG g_stop, g_one, g_two; static u8* g_site;
+static int one() { InterlockedIncrement(&g_one); return 1; }
+static int two() { InterlockedIncrement(&g_two); return 2; }
+static DWORD WINAPI caller(LPVOID) { while (!g_stop) { int r = ((int (*)())g_site)(); if (r != 1 && r != 2) ExitProcess(3); } return 0; }
+static void redirect_test() {  // calls are changed while other threads run them, also where one lies across two cache lines
+    u8* m = (u8*)VirtualAlloc(0, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE); jump_to(m, (void*)one); jump_to(m + 32, (void*)two);
+    for (int at = 0; at < 64; at += at < 58 ? 13 : 1) {
+        u8* f = m + 1024 + at - 4; g_site = f; memcpy(f, "\x48\x83\xEC\x28\xE8\0\0\0\0\x48\x83\xC4\x28\xC3", 14); { int d = (int)(m - (f + 9)); memcpy(f + 5, &d, 4); }
+        FlushInstructionCache(GetCurrentProcess(), m, 4096); g_stop = g_one = g_two = 0; HANDLE h[4]; for (HANDLE& x : h) x = CreateThread(0, 0, caller, 0, 0, 0);
+        for (int i = 0; i < 3000; i++) OK(redirect(f + 4, m + (i & 1 ? 0 : 32)));
+        while (!g_one) Sleep(0); OK(redirect(f + 4, m + 32)); Sleep(5); g_two = 0; Sleep(5); OK(g_two > 0); g_stop = 1; OK(WaitForMultipleObjects(4, h, TRUE, 5000) == WAIT_OBJECT_0); for (HANDLE x : h) CloseHandle(x);
+    }
+    VirtualFree(m, 0, MEM_RELEASE);
+}
 int main(int argc, char** argv) {
     files::g_dir = L".\\";
     for (int i = 0; i < OLD; i++) g_new[i] = SLOT_BASE | (OTHER[i] & 0xFFFF); std::sort(g_new, g_new + OLD); for (int i = OLD; i < MOST; i++) g_new[i] = SLOT_BASE | (0xFCCC + i - OLD);
@@ -29,9 +69,9 @@ int main(int argc, char** argv) {
         OK(*(u32*)(m + grow::ROOM_END) + grow::POOL == grow::TWIN);
         VirtualFree(m, 0, MEM_RELEASE);
     }
-    set(64); { u8* m = load(f); m[grow::VALUES + 5] ^= 1; OK(grow::state(m) == 0 && !grow::up(m)); m[grow::VALUES + 5] ^= 1; m[grow::ROOM + 9] ^= 1; u8* c = load(f); c[grow::ROOM + 9] ^= 1; OK(!grow::up(m)); OK(!memcmp(m + 0x300, c + 0x300, grow::TYPE - 0x300)); }  // not as expected: nothing written
+    set(64); { u8* m = load(f); m[grow::VALUES + 5] ^= 1; OK(grow::state(m) == 0 && !grow::up(m)); m[grow::VALUES + 5] ^= 1; m[grow::ROOM + 9] ^= 1; u8* c = load(f); c[grow::ROOM + 9] ^= 1; OK(!grow::up(m)); OK(!memcmp(m + 0x300, c + 0x300, grow::TYPE - 0x300)); VirtualFree(m, 0, MEM_RELEASE); VirtualFree(c, 0, MEM_RELEASE); }  // not as expected: nothing written
     // changed scripts: each block must read as "changed" with the new limit
-    { u8* m = load(f); const Script& n = g_scripts[1]; OK(state(m, n) == 1); for (int b = n.first; b < n.first + n.count; b++) put(m, g_blocks[b]); OK(state(m, n) == 2); }
+    { u8* m = load(f); const Script& n = g_scripts[1]; OK(state(m, n) == 1); for (int b = n.first; b < n.first + n.count; b++) put(m, g_blocks[b]); OK(state(m, n) == 2); VirtualFree(m, 0, MEM_RELEASE); }
     using namespace ren; g_text.clear(); g_all = false; pad::begin(); push(0); OK(!pad::g_on); push(pad::A); OK(pad::g_on && g_text.empty());
     push(pad::A); OK(g_text == L"A"); push(pad::RIGHT); push(pad::A); OK(g_text == L"Ab"); push(pad::Y); push(pad::DOWN); push(pad::A); OK(g_text == L"Ab l"); push(pad::X); OK(g_text == L"Ab ");
     push(pad::RB); push(pad::A); OK(g_text.size() == 4 && g_text[3] == L'\u00EB'); push(pad::LEFT); push(pad::LEFT); OK(g_text.size() == 4); push(pad::UP); push(pad::UP); push(pad::A); OK(g_text[4] == L')' );
@@ -80,8 +120,8 @@ int main(int argc, char** argv) {
         auto forget = [] { for (int k = 0; k < 4; k++) g_at[k] = g_odd[k] = 0; };
         auto found = [&] { int n = 0; for (int k = 0; k < 4; k++) n += g_at[k] == at[k]; return n; };
         auto used = [&] { int n = 0; for (u8* q = p; q < area + SIZE; q += 4096) { PSAPI_WORKING_SET_EX_INFORMATION w = {q}; K32QueryWorkingSetEx(GetCurrentProcess(), &w, sizeof w); n += w.VirtualAttributes.Flags != 0; } return n; };
-        const u64 lo = 0x1000000000ULL, hi = 0x4000000000ULL;
-        forget(); search(lo, hi, 0x10000); OK(found() == 4);
+        const u64 lo = LOW, hi = HIGH;
+        forget(); search(lo, hi, STEP); OK(found() == 4);
         K32EmptyWorkingSet(GetCurrentProcess()); forget(); search(lo, hi, 0x10000); OK(found() == 0 && g_out > 0);
         search_out(lo, hi, 0); OK(found() == 4);
         K32EmptyWorkingSet(GetCurrentProcess()); forget(); search_out(lo, hi, 11); OK(found() == 4); OK(used() == 0);  // the finest search: still nothing touched that was never used
@@ -89,6 +129,16 @@ int main(int argc, char** argv) {
         const Block& last = g_blocks[g_scripts[0].first + 9]; at[0][last.at + 5] ^= 1; forget(); search(lo, hi, 0x10000); OK(!g_at[0] && g_odd[0] == at[0] && g_same[0] == 9 && found() == 3); why_missing(0); why_missing(2);
         at[0][last.at + 5] ^= 1; search(lo, hi, 0x10000); OK(g_at[0] == at[0] && !g_odd[0]);
         VirtualFree(area, 0, MEM_RELEASE); forget();
+        // each script in a piece of memory of its own at a multiple of 64 KB, as in larp 1.4 (0.3.3 and older: not found), or far outside the usual places
+        for (u64 where : {0xA7E210000ULL, 0x23C5530000ULL, 0x61234570000ULL}) {
+            u64 a = where; for (int k = 0; k < 4; k++) { at[k] = (u8*)VirtualAlloc((void*)a, s[k].size(), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); OK(at[k] == (u8*)a); if (at[k]) memcpy(at[k], s[k].data(), s[k].size()); a += ((s[k].size() + 0xFFFF) & ~0xFFFFull) + 0x30000; }
+            const bool far_ = where > HIGH; forget(); search(LOW, HIGH, STEP); OK(found() == (far_ ? 0 : 4));
+            forget(); DWORD t = GetTickCount(); search(0x10000, 0x7FFFFFFF0000ULL, STEP); OK(found() == 4); printf("scripts at %llX: found, everywhere in %lu ms\n", where, GetTickCount() - t);
+            K32EmptyWorkingSet(GetCurrentProcess()); forget(); search_out(LOW, HIGH, far_ ? 5 : 0); OK(found() == 4);  // not in RAM: at the first look
+            for (int k = 0; k < 4; k++) VirtualFree(at[k], 0, MEM_RELEASE);
+        }
+        forget();
     }
+    redirect_test(); if (argc > 2) engine_test(argv[2]);
     printf(bad ? "%d FAILED\n" : "PASS\n", bad); return bad != 0;
 }

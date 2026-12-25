@@ -151,7 +151,19 @@ static const u8 S_ITEM[11] = {0x56,0x57,0x48,0x83,0xEC,0x28,0x89,0xD6,0x48,0x89,
 static const u32 TYPE_OUTFIT = 0x857A36BB;
 typedef u8* (*FindItem)(void*, u32);
 static FindItem g_find = 0;
-static u64 g_other = 0;  // where the item search already jumps to, when another mod (VISE's clothing functions) got there first
+// Every place in the game that calls the item search (2FFBA64 jumps to it); found by going through the whole code of 1.0.2.1. We redirect
+// these and leave the function alone, as Vausito's mod does since 1.1.1: other mods put a jump on its first bytes, take it off and put it
+// back (ExtendedShops up to 1.3.0, for VISE), and that took ours away: outfits 11 and up were hidden.
+static const u32 R_FIND[] = {
+    0x3E28F,0x8F7A25,0x8F7E0D,0x8F7E61,0x8F7EF0,0x8F886F,0x8F8CF1,0x95C9E5,0xA285FE,0xB1ED10,0xB9BB8F,0xCEE318,0xD1559E,0xD15C04,0xD3521B,0xD3531E,0x1046D3D,0x1046E4A,
+    0x1112FCF,0x111332C,0x138C575,0x1477381,0x1477579,0x149E5A6,0x15BEAC8,0x1729713,0x172978A,0x181A338,0x18D68A5,0x1A4AA30,0x1A4AA42,0x1A85F9F,0x1AAB20E,0x1CE8F6E,
+    0x1CF5CC1,0x1D1DA0C,0x1DDFB33,0x1DDFBA4,0x1DDFCA5,0x1FC1F3E,0x1FE6EC6,0x2076ECE,0x20A048D,0x20A051F,0x20A0761,0x24B7346,0x24BD2B9,0x2551BF3,0x263777F,0x2777EEE,
+    0x27C6B89,0x27F815C,0x27F8238,0x288B4E6,0x288CE9A,0x2AD19A4,0x2B25B6F,0x2D5AB16,0x2DA6E96,0x2DC9366,0x2EB60E8,0x2EB6694,0x2EB6948,0x2EB6C4C,0x2EB7EE4,0x2EB7F06,
+    0x2EB9314,0x2EB94AA,0x2EB9874,0x2EB9FC9,0x2EBAE50,0x2EBB51B,0x2EBD887,0x2EBDAD7,0x2EBDC1D,0x2EBDD59,0x2EBFFAA,0x2EC389A,0x2EC72E1,0x2EC89F1,0x2ECE09B,0x2ECE5CF,
+    0x2ECED1E,0x2ECFB3F,0x2ED043E,0x2ED0DF3,0x2ED2725,0x2ED2AC6,0x2ED2F1E,0x2ED4FD9,0x2ED7823,0x2EE3A0E,0x2EE3DA6,0x2EE3F46,0x2EE60B9,0x2EE6655,0x2EE6751,0x2EF13BD,
+    0x2F0BCD9,0x2FFB72B,0x2FFB9C4,0x2FFBA64,0x306F368,0x308B677,0x33095D8,0x33254C0,0x33255A1,0x3325813,0x332C52F,0x332FDF3,0x3339EE5,0x333A250,0x333A2EC,0x333A378,
+    0x333A454,0x37071E6,0x3E9B481,0x3E9C049,0x3E9DE62,0x3E9F2B0,0x3E9F30C,0x3E9F8A4,0x4338722,0x43C0021,0x43F546A,0x442644B,0x447C578,0x51D0E71,0x51D0F5A,0x544BC77};
+static const int NF = sizeof R_FIND / sizeof R_FIND[0];
 alignas(16) static u8 g_item[MOST][0x60];
 static volatile LONG g_asked = 0;
 #ifdef MO_TEST
@@ -330,6 +342,23 @@ static void rows() {  // called every second or so
     for (Page& p : found) { Head a, b; peek((void*)p.rows, &a, sizeof a); peek((void*)p.map, &b, sizeof b); say("menu: page %08X, now %u rows, %u items in its menu", p.menu, a.n, b.n); }
 }
 
+// Sends a 5 byte call or jump somewhere else while the game may be running it.
+static bool redirect(u8* at, const u8* to) {
+    long long d = to - (at + 5); DWORD old; HANDLE me = GetCurrentProcess();
+    if (d > 0x7FFFFFFFLL || d < -0x7FFFFFFFLL || !VirtualProtect(at, 5, PAGE_EXECUTE_READWRITE, &old)) return false;
+    const LONG v = (LONG)d;
+    if ((((u64)at + 1) & 63) <= 60) InterlockedExchange((LONG*)(at + 1), v);  // the number is in one cache line: seen old or new, never half
+    else {  // it is in two: a thread that comes by waits on a jump to itself until the rest is written
+        u8 n[5] = {at[0]}; memcpy(n + 1, &v, 4); SHORT first; memcpy(&first, n, 2);
+        InterlockedExchange16((SHORT*)at, (SHORT)0xFEEB); FlushInstructionCache(me, at, 5); FlushProcessWriteBuffers();
+        for (int i = 2; i < 5; i++) ((volatile u8*)at)[i] = n[i];
+        FlushProcessWriteBuffers(); InterlockedExchange16((SHORT*)at, first);
+    }
+    VirtualProtect(at, 5, old, &old); FlushInstructionCache(me, at, 5);
+    return true;
+}
+static bool goes_to(u64 at, u64 to) { int d; if ((g_game[at] & 0xFE) != 0xE8) return false; memcpy(&d, g_game + at + 1, 4); return at + 5 + (long long)d == to; }
+
 // Where a jump written over a function goes (E9 rel32, or FF25 with the address right after); 0 = no such jump, or to nowhere.
 static u64 jump_at(const u8* p) {
     u8 b[14]; u64 to = 0; int d; if (!peek(p, b, 14)) return 0;
@@ -340,8 +369,11 @@ static u64 jump_at(const u8* p) {
     return to && VirtualQuery((void*)to, &m, sizeof m) == sizeof m && m.State == MEM_COMMIT && (m.Protect & run) ? to : 0;
 }
 static bool hook_engine() {
+    bool other = false, skip[NF] = {}; int left = 0;
     __try {
-        if (memcmp(g_game + R_ITEM, S_ITEM, 11) && !(g_other = jump_at(g_game + R_ITEM))) { say("engine: item search not as expected (other game version, or another mod): nothing will be changed"); return false; }
+        for (int k = 0; k < NF; k++) if (!goes_to(R_FIND[k], R_ITEM)) { skip[k] = true; left++; }
+        if (left > 10) { say("engine: %d of the %d item searches not as expected (other game version, or another mod): nothing will be changed", left, NF); return false; }
+        if (memcmp(g_game + R_ITEM, S_ITEM, 11) && !(other = jump_at(g_game + R_ITEM) != 0)) { say("engine: item search not as expected (other game version, or another mod): nothing will be changed"); return false; }
         if (memcmp(g_game + R_CALL, S_CALL, 5) || memcmp(g_game + R_FILL, S_FILL, 8) || memcmp(g_game + R_GROW, S_GROW, 16) ||
             memcmp(g_game + R_OWN[0], S_OWN[0], 5) || memcmp(g_game + R_OWN[1], S_OWN[1], 5) || memcmp(g_game + R_OWN[2], S_OWN[2], 5)) {
             say("engine: code not as expected (other game version, or another mod): nothing will be changed"); return false; }
@@ -356,11 +388,9 @@ static bool hook_engine() {
     if (rel > 0x7FFFFFFFLL || rel < -0x7FFFFFFFLL) { say("engine: jump too far: nothing will be changed"); return false; }
     const u8 j[6] = {0xFF, 0x25, 0, 0, 0, 0}; memcpy(t, j, 6); void* f = (void*)my_fill; memcpy(t + 6, &f, 8);
     DWORD old;
-    // item search: 5 byte jump -> t+16 -> my_find; the original goes on from t+32 (its first 6 bytes, then the rest)
-    u8* it = g_game + R_ITEM; f = (void*)my_find; memcpy(t + 16, j, 6); memcpy(t + 22, &f, 8);
-    f = it + 6; memcpy(t + 32, S_ITEM, 6); memcpy(t + 38, j, 6); memcpy(t + 44, &f, 8); g_find = g_other ? (FindItem)g_other : (FindItem)(t + 32);
-    long long rel2 = (t + 16) - (it + 5);
-    if (rel2 > 0x7FFFFFFFLL || rel2 < -0x7FFFFFFFLL || ((u64)it & 7)) { say("engine: jump too far: nothing will be changed"); return false; }
+    // item search: the calls -> t+16 -> my_find, which asks the function itself (and so any other mod that sits on it)
+    f = (void*)my_find; memcpy(t + 16, j, 6); memcpy(t + 22, &f, 8); g_find = (FindItem)(g_game + R_ITEM);
+    for (int k = 0; k < NF; k++) { long long d = (t + 16) - (g_game + R_FIND[k] + 5); if (d > 0x7FFFFFFFLL || d < -0x7FFFFFFFLL) { say("engine: jump too far: nothing will be changed"); return false; } }
     const int NC = 3 + NU;  // calls to redirect: 3 for ownership, then the unlock list; stubs at t+64, t+80...
     void* own[NC] = {(void*)my_guid, (void*)my_list, (void*)my_count, (void*)my_unlock<0>, (void*)my_unlock<1>, (void*)my_unlock<2>, (void*)my_unlock<3>, (void*)my_unlock<4>, (void*)my_unlock<5>};
     u64 at[NC]; for (int k = 0; k < NC; k++) at[k] = k < 3 ? R_OWN[k] : R_UNL[k - 3];
@@ -371,9 +401,7 @@ static bool hook_engine() {
         if (d > 0x7FFFFFFFLL || d < -0x7FFFFFFFLL) { say("engine: jump too far: nothing will be changed"); return false; }
     }
     FlushInstructionCache(GetCurrentProcess(), t, 256); g_page = t;
-    if (!VirtualProtect(it, 8, PAGE_EXECUTE_READWRITE, &old)) { say("engine: code is write protected (error %lu): nothing will be changed", GetLastError()); return false; }
-    { u8 w[8]; memcpy(w, it, 8); w[0] = 0xE9; int r2 = (int)rel2; memcpy(w + 1, &r2, 4); LONG64 v; memcpy(&v, w, 8); InterlockedExchange64((LONG64*)it, v); }  // in one go
-    VirtualProtect(it, 8, old, &old); FlushInstructionCache(GetCurrentProcess(), it, 8);
+    for (int k = 0; k < NF; k++) if (!skip[k] && !redirect(g_game + R_FIND[k], t + 16)) { say("engine: code is write protected (error %lu): no slot will be added", GetLastError()); return false; }
     for (int k = 0; k < NC; k++) {  // before the slots: without these the rows would stay hidden
         u8* c = g_game + at[k]; int d = (int)((t + 64 + 16 * k) - (c + 5));
         if (!VirtualProtect(c, 8, PAGE_EXECUTE_READWRITE, &old)) { say("engine: code is write protected (error %lu): no slot will be added", GetLastError()); return false; }
@@ -384,7 +412,7 @@ static bool hook_engine() {
     int r32 = (int)rel; memcpy(site + 1, &r32, 4);
     VirtualProtect(site, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), site, 5);
     u16 n = *(u16*)(g_game + R_LIST + 8);
-    if (g_other) say("engine: another mod already answers the item search: ours goes first, then theirs");
+    say("engine: %d of the %d item searches redirected%s", NF - left, NF, other ? "; another mod answers them too: ours goes first, then theirs" : "");
     say("engine: hooked%s", n ? " (the list was already filled: the new slots come at the next save loading)" : "");
     return true;
 }
@@ -419,6 +447,7 @@ static u8* g_at[NS]; static DWORD g_since[NS]; static bool g_done[NS];
 // when RAM is short: until 0.3.2 they were skipped, and no script was found on such a PC. Pages never used are left alone (reading them
 // would make the game use more memory), except by EVERY, for the case that Windows says nothing about a kind of memory.
 enum Pages { IN_RAM, MOVED_OUT, EVERY };
+static const u64 LOW = 0x100000000ULL, HIGH = 0x4000000000ULL, STEP = 0x10000;  // where the search begins: 4 to 256 GB, at 64 KB steps
 static bool worth(ULONG_PTR flags, Pages which) { return (flags & 1) || which == EVERY || (which == MOVED_OUT && flags); }  // bit 0: in the working set; all 0: never used
 static u8* g_odd[NS]; static int g_same[NS]; static u32 g_out = 0;  // for the log: a script that looks like ours but was changed, how many places are as expected; pages out of RAM
 // Looks for the missing scripts at every multiple of `step` in [a, end). calm: while playing, when only a script is missing that the game loads now and then: with the
@@ -443,7 +472,9 @@ static void search_in(u64 a, u64 end, u64 step, bool calm, Pages which) {
         if (m.State == MEM_COMMIT && m.Type != MEM_IMAGE && (m.Protect & ok) && !(m.Protect & (PAGE_GUARD | PAGE_NOCACHE | PAGE_WRITECOMBINE)))
             for (int s = 0; s < (g_extra ? NS : 1); s++) if (!g_at[s]) {
                 u64 at = g_blocks[g_scripts[s].first].at, b = r0 > at ? (r0 - at + step - 1) & ~(step - 1) : step;
-                for (u64 p = b + at; p + 16 <= r1; p += step) { if (n == 1024) flush(); w[n].VirtualAddress = (void*)p; who[n++] = (u8)s; }
+                auto add = [&](u64 p) { if (n == 1024) flush(); w[n].VirtualAddress = (void*)p; who[n++] = (u8)s; };
+                if (step > 0x10000 && (r0 & (step - 1)) && r0 + at + 16 <= r1) add(r0 + at);  // coarse steps: also where a piece of memory begins
+                for (u64 p = b + at; p + 16 <= r1; p += step) add(p);
             }
         a = r1;
     }
@@ -463,7 +494,7 @@ static void search(u64 a, u64 end, u64 step, Pages which = IN_RAM) {
 #endif
 }
 // The scripts the wardrobe needs (b952 is seldom loaded, and in RAM when it is) are not among the pages in RAM: look at the others as well.
-// Scripts were at multiples of 4 MB in nearly every game we saw, so that comes first and costs next to nothing. The finer searches may have
+// Scripts were at multiples of 4 MB in nearly every game we saw, so that comes first (with the places where a piece of memory begins) and costs next to nothing. The finer searches may have
 // to fetch a lot from the page file: a few times only, and in Windows' background mode, so that the game's own reading goes first.
 // n: how often this was called since something went missing.
 static void search_out(u64 lo, u64 hi, int n) {
@@ -553,17 +584,19 @@ static DWORD WINAPI worker(LPVOID) {
         }
         ren::watch(g_at[0], !g_extra || g_done[0]);
         const int ns = g_extra ? NS : 1; bool missing = false; for (int s = 0; s < ns; s++) missing |= !g_at[s];
-        // scripts are loaded in the game's resource memory, at round addresses; now and then, look everywhere in it
-        // where that memory is depends on the runner (LMB 0x23..., VODKA 0x27... or 0x1D...): around a script already found, else
-        // the usual places first, then everywhere at 1 MB steps
-        static DWORD wide = 0, fine = 0; if (!fine) { fine = now; wide = now - 12000; }
-        u64 lo = 0x1000000000ULL, hi = 0x4000000000ULL;
+        // Where the scripts are depends on the launcher: LMB 0x23..., VODKA 0x27... or 0x1D..., all at round addresses; larp 1.4 0xA7E210000 (as
+        // Vausito found), elsewhere at each start. Around a script already found, else from 4 to 256 GB, and now and then everywhere: always at
+        // 64 KB steps, the smallest between two allocations. 0.3.3 began at 64 GB and went everywhere at 1 MB steps: it missed those of larp 1.4.
+        const bool need = !g_at[0] || (ns > 1 && (!g_at[1] || !g_at[3]));  // b952 is seldom loaded: for that one only the nearer search
+        static DWORD wide = 0, fine = 0, lost = 0; if (!fine) { fine = now; wide = now - 12000; }
+        if (!need) lost = 0; else if (!lost) lost = now | 1;
+        const bool soon = now - t0 < 300000 || (need && (int)(now - lost) < 300000);  // often in the first five minutes
+        u64 lo = LOW, hi = HIGH;
         for (int s = 0; s < ns; s++) if (g_at[s]) { u64 a = (u64)g_at[s]; lo = a > 0x810000000ULL ? a - 0x800000000ULL : 0x10000; hi = a + 0x800000000ULL; break; }
-        if (missing && now - scan >= (now - t0 < 300000 ? 3000u : 20000u)) { search(lo, hi, 0x10000); scan = GetTickCount(); }
-        if (!g_at[0] && now - wide >= (now - t0 < 300000 ? 15000u : 60000u)) { search(0x10000, 0x7FFFFFFF0000ULL, 0x100000); wide = GetTickCount(); }
+        if (missing && now - scan >= (soon ? 3000u : 20000u)) { search(lo, hi, STEP); scan = GetTickCount(); }
+        if (need && now - wide >= (soon ? 15000u : 60000u)) { search(0x10000, 0x7FFFFFFF0000ULL, STEP); wide = GetTickCount(); }
         bool odd = false; for (int s = 0; s < ns; s++) odd |= ((u64)g_at[s] & 0xFFFF) != 0;  // scripts at round addresses: the finer search would find nothing more
         if (missing && g_at[0] && (odd || !g_at[1] || !g_at[3]) && now - fine >= 180000) { search(lo, hi, 0x1000); fine = GetTickCount(); }
-        const bool need = !g_at[0] || (ns > 1 && (!g_at[1] || !g_at[3]));
         if (!need) outs = 0; else if (now - out >= (outs < 12 ? 10000u : 60000u)) { search_out(lo, hi, outs++); out = GetTickCount(); }
         if (!warned && now - filled > 240000) for (int s = 0; s < ns; s++) if (!g_at[s]) { warned = true; why_missing(s); }
         static DWORD row = 0; if (now - row > 1000 && g_extra && g_done[0] && g_done[1]) { row = now; rows(); }  // rows last: everything behind them is ready
@@ -588,7 +621,7 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy does nothing"); return TRUE; }
         HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)worker, &self);
         ren::g_self = h; load_settings(); prepare();
-        say("More Outfits 0.3.3 loaded: %d saved outfits per character", g_total);
+        say("More Outfits 0.3.4 loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;

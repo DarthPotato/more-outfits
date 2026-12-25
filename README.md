@@ -18,6 +18,14 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 > which can come within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for
 > outfits 32 and up in Vausito's mod. Keep a backup of your saves.
 
+## Changes in 0.3.4 preview
+
+- Fixed: with ExtendedShops 1.3.0 or older and a newer VISE, outfits 11 and up could be hidden. ExtendedShops took our hook off along with its own.
+- Fixed: launchers that load the game's scripts at unusual addresses, such as larp 1.4, kept the wardrobe at 10 outfits. The log then also says
+  `script shared not found after 4 minutes`.
+  Tested offline only, with the scripts at the address seen in larp 1.4; not in larp 1.4 itself.
+- Both were found and first fixed by [Vausito](https://github.com/Vausito) in More Saved Outfits and Rename. Thank you!
+
 ## Changes in 0.3.3 preview
 
 - Fixed: on a PC that is short on RAM the wardrobe could stay at 10 outfits. The log then says `script shared not found after 4 minutes`.
@@ -33,7 +41,7 @@ On larp-more-better 0.8.1 with ViceHook 0.13.0, 0.3.3 showed all 64 too.
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop [`more-outfits-0.3.3.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.3-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.3.4.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.4-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 

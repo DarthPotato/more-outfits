@@ -3,7 +3,7 @@
 A ViceHook/VISE plugin (one `.asi`, C++) that gives each character up to 64 saved outfits instead of 10, with typed names.
 Everything happens in memory, for GTA VI 1.0.2.1 only.
 
-What players see is in [README.md](README.md). This file describes version 0.3.3. "Unverified" means nobody has confirmed
+What players see is in [README.md](README.md). This file describes version 0.3.4. "Unverified" means nobody has confirmed
 it in the game.
 
 The method and much of the code are Vausito's (MIT):
@@ -56,8 +56,10 @@ code differs, no hook goes in and the plugin does nothing.
 
 - **Slot list** (`R_LIST`): the call that fills it goes through `my_fill`, which then adds our slots. The list must stay sorted,
   because the engine uses a binary search. At 64 outfits it grows from 31 to 85 entries.
-- **Item search** (`R_ITEM`): `my_find` answers for our items with a copy of an original row. If another mod already put a jump
-  there (VISE's clothing functions do), ours goes first and then calls theirs.
+- **Item search** (`R_ITEM`, 0xB1ED80): the game calls it from 130 places (`R_FIND`; a scan of the whole code for calls and jumps to it gives the
+  same list as Vausito's). Those calls go to `my_find`, which answers for our item ids and asks the function itself for the rest. The function is
+  left alone: other mods put a jump on its first bytes, take it off and put it back, and up to 0.3.3 that removed ours. Whoever sits on it
+  still answers.
 - **Ownership and unlock questions** (3 and 6 calls): answered with an original row in place of ours. Without this the
   game hides our rows.
 
@@ -68,8 +70,10 @@ code differs, no hook goes in and the plugin does nothing.
 - No game bytes are stored in this repo. Each place is recognised by a hash (FNV-1a 64) of its bytes.
 - The worker thread finds the scripts by searching memory. First it only reads pages that are in RAM. If `shared`, `native` or `story` is still
   missing 10 seconds after the slots went in, `search_out` also reads pages Windows moved out (`QueryWorkingSetEx`: not valid, but flags not 0).
-  Pages never used (flags 0) are left alone, or the game would use more memory because of the search.
+  It uses coarse steps and also looks where a piece of memory begins. Pages never used (flags 0) are left alone, or the game would use more memory because of the search.
 - To test that: call `K32EmptyWorkingSet` on the game every 0.3 seconds while the save loads. 0.3.2 then misses `shared`, and the wardrobe stays at 10.
+- Scripts lie at round addresses on larp-more-better and VODKA, and at any multiple of 64 KB on larp 1.4 (0xA7E210000 in Vausito's test, another one
+  at each start). So the search in RAM always goes in steps of 64 KB, from 4 GB up.
 - A script is changed after it has been in memory, unchanged, for 5 seconds. Writing while the game loads it crashes the game.
 - `shared` shows the slots, so it is only changed after `native`, which must accept them.
 - Scripts can be loaded again at another address. The worker checks all the time and repeats the work.
@@ -117,7 +121,7 @@ for it in `build.bat`. Never release such a build.
 
 ## Tests
 
-`tests\test.bat C:\full\path\to\native.zscript` builds the tests and prints `PASS`. The path must be absolute, because the test runs in another
+`tests\test.bat C:\full\path\to\native.zscript` builds the tests and prints `PASS`. Give the game's exe as a second argument to try the engine hooks on a copy of its code as well. The path must be absolute, because the test runs in another
 folder. Without a file it can't run.
 
 `native.zscript` is a game script. Take it, decoded, from your own copy of the game:
@@ -130,7 +134,7 @@ vicerpf extract <work>\story000_script.rpf\levels\americas\script\script_story00
 The file is then `<decoded>\script_story000_master.rpf\native.zscript` (2,490,368 bytes, with vicerpf 0.5.0). **Never commit it.**
 
 The tests cover slot order, the longer enum at 32, 40, 58 and 64 outfits, refusing a changed file, the places in `native`, the
-controller keyboard, the list of the game's names, and the keys. They don't cover `shared`, `b952`, `story`, the engine hooks or the menu rows.
+controller keyboard, the list of the game's names, and the keys. They also cover finding all four scripts and, with the game's exe, the engine hooks. They don't cover the menu rows.
 
 ### In-game checklist
 
@@ -189,7 +193,6 @@ no difference beyond normal variation. While you play, the search for a missing 
 - From reading the code, not seen in game:
   - The worker writes the new lists and script bytes while the game runs, without stopping it.
   - If `hook_engine` fails halfway on a write, the changes made before that stay in.
-  - If another mod's item search hook is unloaded later, ours still calls it.
 
 ## Traps
 
