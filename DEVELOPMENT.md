@@ -65,7 +65,8 @@ code differs, no hook goes in and the plugin does nothing.
 
 ### Scripts (`worker`)
 
-- 17 places in 4 scripts test "is this a saved outfit slot?". They get a wider test. The scripts are called `shared`, `native`,
+- 17 places in 4 scripts test "is this a saved outfit slot?". 15 of them get a wider test. The other two (`KEEP_SHARED`, `KEEP_STORY`) belong to the
+  check that empties an outfit when something in it is not owned. ExtendedShops makes it fail for good outfits, so our slots stay out of it. The scripts are called `shared`, `native`,
   `b952` and `story` in `sites.h` and in the log.
 - No game bytes are stored in this repo. Each place is recognised by a hash (FNV-1a 64) of its bytes.
 - The worker thread finds the scripts by searching memory. First it only reads pages that are in RAM. If `shared`, `native` or `story` is still

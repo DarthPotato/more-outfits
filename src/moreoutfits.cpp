@@ -10,8 +10,8 @@
 // What it does, nothing on disk:
 //  - engine: after the game fills its list of outfit slots (start, save loading), our slots are added, so the engine creates,
 //    checks, saves and loads them like its own;
-//  - scripts: the test "is this a saved outfit slot?" (17 copies in 4 scripts) also accepts our slots, and the loops over the
-//    slot type hand them out. Scripts are changed once they have been in memory, unchanged, for 5 seconds;
+//  - scripts: the test "is this a saved outfit slot?" (15 of its 17 copies in 4 scripts) also accepts our slots, and the loops over the
+//    slot type hand them out. The other two belong to a check that empties outfits: ours are left out of it (sites.h). Scripts are changed once they have been in memory, unchanged, for 5 seconds;
 //  - slot type: the scripts go through the 31 values of an enum in the script "native"; it gets the slots after 31 as well (grow.h);
 //  - menu: the game's item search also answers for our rows, the row lists of the two wardrobes are made longer in memory, and
 //    the questions "owned?", "unlocked?" are answered with one of the original rows;

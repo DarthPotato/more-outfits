@@ -70,6 +70,9 @@ int main(int argc, char** argv) {
         VirtualFree(m, 0, MEM_RELEASE);
     }
     set(64); { u8* m = load(f); m[grow::VALUES + 5] ^= 1; OK(grow::state(m) == 0 && !grow::up(m)); m[grow::VALUES + 5] ^= 1; m[grow::ROOM + 9] ^= 1; u8* c = load(f); c[grow::ROOM + 9] ^= 1; OK(!grow::up(m)); OK(!memcmp(m + 0x300, c + 0x300, grow::TYPE - 0x300)); VirtualFree(m, 0, MEM_RELEASE); VirtualFree(c, 0, MEM_RELEASE); }  // not as expected: nothing written
+    // the check that empties outfits must stay the game's own
+    for (int s : {0, 3}) for (int b = g_scripts[s].first; b < g_scripts[s].first + g_scripts[s].count; b++) { u32 keep = s ? KEEP_STORY : KEEP_SHARED; OK(g_blocks[b].at + g_blocks[b].len <= keep || g_blocks[b].at >= keep + KEEP_LEN); }
+    OK(g_scripts[NS - 1].first + g_scripts[NS - 1].count == (int)(sizeof g_blocks / sizeof g_blocks[0])); for (int s = 1; s < NS; s++) OK(g_scripts[s].first == g_scripts[s - 1].first + g_scripts[s - 1].count);
     // changed scripts: each block must read as "changed" with the new limit
     { u8* m = load(f); const Script& n = g_scripts[1]; OK(state(m, n) == 1); for (int b = n.first; b < n.first + n.count; b++) put(m, g_blocks[b]); OK(state(m, n) == 2); VirtualFree(m, 0, MEM_RELEASE); }
     using namespace ren; g_text.clear(); g_all = false; pad::begin(); push(0); OK(!pad::g_on); push(pad::A); OK(pad::g_on && g_text.empty());
@@ -126,7 +129,7 @@ int main(int argc, char** argv) {
         search_out(lo, hi, 0); OK(found() == 4);
         K32EmptyWorkingSet(GetCurrentProcess()); forget(); search_out(lo, hi, 11); OK(found() == 4); OK(used() == 0);  // the finest search: still nothing touched that was never used
         K32EmptyWorkingSet(GetCurrentProcess()); forget(); search_out(lo, hi, 5); OK(found() == 4); OK(used() <= 4 * 64);
-        const Block& last = g_blocks[g_scripts[0].first + 9]; at[0][last.at + 5] ^= 1; forget(); search(lo, hi, 0x10000); OK(!g_at[0] && g_odd[0] == at[0] && g_same[0] == 9 && found() == 3); why_missing(0); why_missing(2);
+        const Block& last = g_blocks[g_scripts[0].first + g_scripts[0].count - 1]; at[0][last.at + 5] ^= 1; forget(); search(lo, hi, 0x10000); OK(!g_at[0] && g_odd[0] == at[0] && g_same[0] == g_scripts[0].count - 1 && found() == 3); why_missing(0); why_missing(2);
         at[0][last.at + 5] ^= 1; search(lo, hi, 0x10000); OK(g_at[0] == at[0] && !g_odd[0]);
         VirtualFree(area, 0, MEM_RELEASE); forget();
         // each script in a piece of memory of its own at a multiple of 64 KB, as in larp 1.4 (0.3.3 and older: not found), or far outside the usual places
