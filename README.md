@@ -18,7 +18,7 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 > which can come within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for
 > outfits 32 and up in Vausito's mod. Keep a backup of your saves.
 
-## Changes in 0.3.4 preview
+## Changes in 0.3.4
 
 - Fixed: with ExtendedShops 1.3.0 or older and a newer VISE, outfits 11 and up could be hidden. ExtendedShops took our hook off along with its own.
 - Fixed: with ExtendedShops, opening the wardrobe could empty some saved outfits, and the next save made that final. The game has a check that

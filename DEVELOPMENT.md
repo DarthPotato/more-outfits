@@ -218,7 +218,7 @@ no difference beyond normal variation. While you play, the search for a missing 
    `.sha256` file. The zip holds only:
    - `vicemod.json`: `id` (`more-outfits`), `name`, `version`, `author`, `game_build` (`1.0.2.1`), `needs.vicehook` (`0.14`)
    - `asi/MoreOutfits.asi`
-4. Release it on GitHub as a prerelease. Tags so far look like `v0.3.1-preview`.
+4. Release it on GitHub as a normal release, with a plain tag such as `v0.4.0`. Tags up to 0.3.4 end in `-preview`.
 5. Keep the warning about playing without the mod in every description.
 6. Never commit game files, saves, names files or logs.
 
