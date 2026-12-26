@@ -150,7 +150,8 @@ On a copy of a save, in a changing room. ViceHook's own pipe (`[pipe] on=1` in i
 7. Pick one of the game's names with Tab and with View.
 8. After closing the window, the keys work in the game again, and the closing key did nothing in the wardrobe.
 9. Autosave, quit, load: all outfits and names are there.
-10. The same as Jason. **This was never done.**
+10. The same as Jason. Done for 0.3.4: opening, scrolling to the last row, wearing ready-made outfits and single clothes. Not done: saving, renaming,
+    deleting.
 11. Reload the plugins (Insert): the log says `already running in this game`, and nothing crashes.
 
 ## Files it writes
@@ -189,7 +190,9 @@ no difference beyond normal variation. While you play, the search for a missing 
 
 - **64 is the maximum** (`MOST` is 54). 68 still opened a normal wardrobe. At 72 the whole wardrobe broke: no character, padlocks, Wear did
   nothing. 69 to 71 weren't tried. The cause isn't known. It isn't the engine's slot count: 44 outfits need 65 slots and work.
-- Never tested: the wardrobe as Jason; typed names on ViceHook 0.16 or newer without VISE; typed names on larp-more-better.
+  It isn't the room for the longer enum either (84 values fit). An idea, not tested: a script array of 112 bytes per row would pass the
+  8,153 bytes where the game's allocator changes its behaviour (0x51A433F) at 73 rows, which is 72 outfits and Current Outfit.
+- Never tested: saving, renaming and deleting as Jason; typed names on ViceHook 0.16 or newer without VISE; typed names on larp-more-better.
 - The trunk still holds five. That number is in the scripts and in the save's layout.
 - From reading the code, not seen in game:
   - The worker writes the new lists and script bytes while the game runs, without stopping it.

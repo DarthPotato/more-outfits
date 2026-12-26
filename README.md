@@ -21,10 +21,16 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 ## Changes in 0.3.4 preview
 
 - Fixed: with ExtendedShops 1.3.0 or older and a newer VISE, outfits 11 and up could be hidden. ExtendedShops took our hook off along with its own.
+- Fixed: with ExtendedShops, opening the wardrobe could empty some saved outfits, and the next save made that final. The game has a check that
+  empties an outfit when something in it isn't owned, and it went wrong for good outfits. It no longer runs on outfits 11 and up.
+  For the first ten, use ExtendedShops 1.3.1 or newer.
 - Fixed: launchers that load the game's scripts at unusual addresses, such as larp 1.4, kept the wardrobe at 10 outfits. The log then also says
   `script shared not found after 4 minutes`.
   Tested offline only, with the scripts at the address seen in larp 1.4; not in larp 1.4 itself.
-- Both were found and first fixed by [Vausito](https://github.com/Vausito) in More Saved Outfits and Rename. Thank you!
+- The first and the third were found and first fixed by [Vausito](https://github.com/Vausito) in More Saved Outfits and Rename. Thank you!
+
+Tested on VODKA 0.9.2 with VISE 0.9.9 and ExtendedShops 1.3.2: all 64 of Lucia's outfits and all 62 of Jason's stayed after opening the wardrobe
+and after a restart. An earlier 0.3.4 build showed all 64 slots with ExtendedShops 1.3.0 and 1.3.1 too, but still lost five or six outfits.
 
 ## Changes in 0.3.3 preview
 
@@ -62,7 +68,7 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 
 On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.13.0), in a shop's changing room as Lucia:
 all 64 slots filled; wearing, saving, deleting and the trunk, up to slot 64; autosave and reload. Renaming by keyboard was tested on
-VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. The game's names in 0.3.1: on VODKA with VISE 0.9.7, by keyboard and with a controller. Not tested: the wardrobe as Jason (his outfits did load and save), and
+VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. The game's names in 0.3.1: on VODKA with VISE 0.9.7, by keyboard and with a controller. The wardrobe as Jason, in 0.3.4: all rows show, and his ready-made outfits and single clothes can be worn. Not tested: saving, renaming and deleting as Jason, and
 typing names on ViceHook 0.16 or newer without VISE.
 
 Frame rate, standing in the shop, one run each: larp-more-better 24.8 fps with the mod and 25.0 without; VODKA 26.8 with and 25.2
