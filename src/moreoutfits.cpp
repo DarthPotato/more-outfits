@@ -50,6 +50,7 @@ static const u32 OTHER[21] = {0x1116FCCB,0x13CBED55,0x1D58649E,0x2750D0B2,0x3DB5
 static const int OLD = 21, MOST = 54;  // of ours: without a longer enum, and at most. 64 outfits in all: 68 still worked in the game, 72 broke the whole wardrobe
 static int g_total = 64, g_extra = 54;
 namespace ren { extern bool g_on; }
+namespace keep { extern bool g_on; }
 static u32 g_new[MOST], g_limit = 0;  // our slots, ascending; the scripts accept SLOT_BASE .. SLOT_BASE + g_limit - 1
 
 static const char kLicense[] = R"LIC(More Outfits uses code from More Saved Outfits and Rename by Vausito
@@ -91,7 +92,8 @@ static void load_settings() {
             fprintf(o, "; More Outfits: how many saved outfits each character can have, from 10 to 64 (the game: 10). Restart the game after a change.\n"
                        "; WARNING: if you lower it or remove the plugin, the outfits above the limit are lost at the next save.\n"
                        "[MoreOutfits]\noutfits=64\n"
-                       "; 1: RENAME lets you type any name. 0: the game's own list of names.\nrename=1\n");
+                       "; 1: RENAME lets you type any name. 0: the game's own list of names.\nrename=1\n"
+                       "; 1: keeps copies of your outfits in %%LOCALAPPDATA%%\\MoreOutfits\\backups, to put them back if they are gone. 0: no copies.\nbackup=1\n");
             fclose(o);
         }
     // An invalid value must never silently disable slots at the next autosave.
@@ -105,6 +107,7 @@ static void load_settings() {
     g_total = valid ? int(count) : 10 + MOST;
     if (!valid) say("Invalid outfits setting. Using %d to preserve saved outfits.", g_total);
     ren::g_on = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"rename", L"1").c_str()) != 0;
+    keep::g_on = _wtoi(files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"backup", L"1").c_str()) != 0;
     g_total = std::min(10 + MOST, std::max(10, g_total)); g_extra = g_total - 10;
     for (int i = 0; i < OLD; i++) g_new[i] = SLOT_BASE | (OTHER[i] & 0xFFFF);
     std::sort(g_new, g_new + OLD);
@@ -417,6 +420,9 @@ static bool hook_engine() {
     return true;
 }
 
+#include "backup.h"
+#include "page.h"
+
 // ---- scripts ----
 static const int NS = sizeof g_scripts / sizeof g_scripts[0];
 static u8 g_lim[2][4];  // the limit as the scripts store it: alone / added to SLOT_BASE
@@ -571,6 +577,7 @@ static DWORD WINAPI worker(LPVOID) {
     DWORD t0 = GetTickCount(), scan = 0, filled = 0, out = 0; int outs = 0; bool begun = false, warned = false;
     for (;; Sleep(100)) {
         DWORD now = GetTickCount();
+        keep::work();
         if (!g_fills) continue;  // scripts are only changed once the engine has the slots
         if (!begun) { begun = true; filled = out = now; }
         for (int s = 0; s < NS; s++) if (g_at[s]) {
@@ -618,10 +625,11 @@ BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) {
         // installed twice, the first copy goes on and the new one does nothing.
         wchar_t one[64]; swprintf_s(one, L"MoreOutfits-%lu", GetCurrentProcessId());
         CreateMutexW(0, FALSE, one);
-        if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy does nothing"); return TRUE; }
+        if (GetLastError() == ERROR_ALREADY_EXISTS) { say("already running in this game: this copy only passes on the menus"); page::join(h); return TRUE; }
         HMODULE self; GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)worker, &self);
         ren::g_self = h; load_settings(); prepare();
-        say("More Outfits 0.3.4 loaded: %d saved outfits per character", g_total);
+        page::publish();
+        say("More Outfits " PAGE_VERSION " loaded: %d saved outfits per character", g_total);
         CloseHandle(CreateThread(0, 0, worker, 0, 0, 0));
     }
     return TRUE;

@@ -3,7 +3,7 @@
 A ViceHook/VISE plugin (one `.asi`, C++) that gives each character up to 64 saved outfits instead of 10, with typed names.
 Everything happens in memory, for GTA VI 1.0.2.1 only.
 
-What players see is in [README.md](README.md). This file describes version 0.3.4. "Unverified" means nobody has confirmed
+What players see is in [README.md](README.md). This file describes version 0.4.0. "Unverified" means nobody has confirmed
 it in the game.
 
 The method and much of the code are Vausito's (MIT):
@@ -20,11 +20,16 @@ The method and much of the code are Vausito's (MIT):
 | `src/sites.h` | The places in the game's scripts: position, length, hashes, and the bytes to write. From Vausito |
 | `src/grow.h` | Makes the scripts' list of slot types longer, for outfits 32 to 64 |
 | `src/rename.h` | The RENAME window: typed names, texts, keyboard, drawing |
+| `src/backup.h` | Backups of the outfits, putting them back, and the window that asks |
+| `src/page.h` | The page in Kerosene and ViceMenu, and the way back after a plugin reload |
 | `src/pad.h` | The on-screen keyboard for controllers. Included inside `rename.h` |
 | `src/preset.h` | The game's own names in that window. Included inside `rename.h` |
 | `src/input_shield.h` | Keeps keys and buttons from the game while the window is open. Partly from Kerosene |
 | `src/files.h` | Files next to the `.asi`, with wide paths |
 | `tests/offline.cpp`, `tests/test.bat` | Offline tests |
+| `tests/backup.cpp`, `tests/test_backup.bat` | The backups and the page, on a made-up engine |
+| `tests/reload.cpp`, `tests/fake_vicehook.cpp`, `tests/test_reload.bat` | The built `.asi` through three plugin reloads, with a made-up ViceHook |
+| `sdk/kerosene/` | Kerosene's addon header (MIT) |
 
 It is one translation unit: `moreoutfits.cpp` includes the rest, and the order matters.
 
@@ -96,17 +101,50 @@ every second that they are still in use. Rows come last, when the engine and the
 
 - The game stores a name as a 32-bit label. A typed name gets a new label; its text is in our file. The game's two text
   lookups go through `my_text`, which answers for our labels.
+- ViceHook (seen with 0.34 and 0.35.0) replaces user32's `GetAsyncKeyState` and answers "not down" while the game's input is held back, which it is as long as our window is open. Shift did nothing then.
+  So `held` asks `NtUserGetAsyncKeyState` in win32u.dll, one step below.
 - ViceHook's `textLabelSet` doesn't work for this. It only replaces texts that exist; a new label stayed blank.
 - The changed button calls a native we already redirect, with the ids from the table above.
 - Names of one kind are numbered as the game does it, with the first free number.
+
+### Backups (`backup.h`)
+
+- An outfit is a small inventory: a list of `{ item, style }`, two 32-bit numbers each. A backup holds that list, the slot, the name label with its text, and the number.
+- ViceHook's script looks once a second. It writes nothing unless something changed and then stayed the same for 10 seconds. The worker
+  thread writes the file, under another name first.
+- Reading holds the engine's own lock for outfits (`R_LOCK`), because the game runs its scripts on several threads. The lock may be taken again by the same thread.
+- Items with the tag `NOT_SAVED` are left out, as the game leaves them out of a save.
+- Putting back makes the same calls in the same order as the game's save loader (0x28851C0): the outfit in the slot, or a new one; empty it; add each piece; name; number.
+  The engine leaves out an item it doesn't know, for example one from a clothing mod that is gone.
+- The eleven engine functions are compared by a hash of their first 32 bytes. If one differs there are no backups; the rest of the mod works.
+  In the lock function 9 of those bytes are left out: launchers replace `mov rax, gs:[58h]` there. Vodka puts a call and a 4 byte nop in its place (seen in the game's memory).
+- **Which backup belongs to a save:** every backup has a story number. A loaded save belongs to the story whose newest backup it looks like most: at least half of the first ten are the same,
+  also for each character with outfits 11 and up in the backup, or half of the save's own outfits 11 and up. One that is the same says nothing, as new stories start with the same few. If none fits it's a new story.
+- **The question waits** until `IS_PLAYER_PLAYING(0)` and `IS_SCREEN_FADED_IN` are true, and no cutscene or character switch runs. `0xBF3072E0CFFAE89E` can't be used: it always answers 0 in story mode.
+- **The game changes the worn outfit by itself:** Lucia wore a saved outfit with a vest over a top; after loading the save both were gone and a hoodie was in it. The same happened without the mod in one of the game's own slots (Kerosene was there both times). A new backup is made then, and the old one stays, as it has clothes the new one doesn't.
+- **When it asks:** a save was loaded and the newest backup of its story has outfits that aren't in it, and either none of our slots is used (no mod), none of 32 and up (Vausito's mod, 0.2),
+  or the backup has them marked as kept without a slot (a lower `outfits=`). Fewer outfits in any other way can be an older save: no question. What the player empties while the mod runs is a new backup of its own.
+  "Not now" is kept in `not-now.txt`. The next backups still hold the lost outfits, marked; after the second time they don't, and it stops asking.
+- **The menu** puts back from the newest backup of this story. If nothing is missing from that one, or the player picked another story's, it asks to press again.
+- A file that can't be written is tried again: twice a minute, with the next backup, and at Back Up Now, which only says it's backed up once the file is there.
+- A backup goes when a newer one of the same story has everything it had, typed names included. At most 30 stay; of each story, the newest and the one with the most outfits go last.
+
+### Kerosene, ViceMenu and plugin reloads (`page.h`)
+
+- Kerosene finds the plugin by its exports. The rows only leave a wish; `keep::tick` does the work. `kerosene_addon_shutdown` does nothing on purpose:
+  if the slots went away, the game would drop the outfits.
+- The first copy of the plugin stays in the game until it closes, but a reload ends its script, its keys and its page. The new copy finds the first one through a named
+  piece of memory (`MoreOutfits-link-<pid>`, a pointer to a `Link`) and calls `again`. The first copy then registers everything under the new copy's module.
+- Both copies are in memory with the same Kerosene id. Kerosene takes one of them; both lead to the first.
+- `Link` may only get longer, because another version can be on the other end. After an update while playing, the old version goes on and the page says to restart.
 
 ### Threads
 
 | Thread | What runs there |
 |---|---|
-| Our worker | Finding and changing scripts, menu rows, the log |
+| Our worker | Finding and changing scripts, menu rows, the log, backup files |
 | The game's threads | `my_fill`, `my_find`, ownership, unlocks, texts, opening RENAME, writing the name |
-| ViceHook's script fiber | `ren::tick`: the window, drawing, controller, reading the game's texts |
+| ViceHook's script fiber | `ren::tick`: the window, drawing, controller, reading the game's texts. `keep::tick`: reading outfits, putting them back, the question |
 | ViceHook's keyboard callback | `ren::on_key` |
 
 Read game texts on the script fiber. From the keyboard callback, the first `textLabelGet` for a text answers 0.
@@ -137,6 +175,8 @@ The file is then `<decoded>\script_story000_master.rpf\native.zscript` (2,490,36
 The tests cover slot order, the longer enum at 32, 40, 58 and 64 outfits, refusing a changed file, the places in `native`, the
 controller keyboard, the list of the game's names, and the keys. They also cover finding all four scripts and, with the game's exe, the engine hooks. They don't cover the menu rows.
 
+`tests\test_backup.bat [the game's exe]` tests the backups on a made-up engine; with the exe it also checks the eleven functions. `tests\test_reload.bat <the game's exe>` needs `build.bat` first.
+
 ### In-game checklist
 
 On a copy of a save, in a changing room. ViceHook's own pipe (`[pipe] on=1` in its settings) can send keys to plugins during a test.
@@ -145,14 +185,15 @@ On a copy of a save, in a changing room. ViceHook's own pipe (`[pipe] on=1` in i
 2. The character is visible and the game's own outfits have no padlocks. This is what broke at 72.
 3. Save, wear and delete, in a low slot, in one above 31, and in slot 64.
 4. Put an outfit above 10 in a trunk, and take it out.
-5. RENAME with the keyboard: accents, Ctrl+V, Backspace on an empty name, Esc, and an empty name.
+5. RENAME with the keyboard: capitals, accents, Ctrl+V, Backspace on an empty name, Esc, and an empty name.
 6. RENAME with a real controller: A, B, D-pad, View, Menu. Under VISE too.
 7. Pick one of the game's names with Tab and with View.
 8. After closing the window, the keys work in the game again, and the closing key did nothing in the wardrobe.
 9. Autosave, quit, load: all outfits and names are there.
 10. The same as Jason. Done for 0.3.4: opening, scrolling to the last row, wearing ready-made outfits and single clothes. Not done: saving, renaming,
     deleting.
-11. Reload the plugins (Insert): the log says `already running in this game`, and nothing crashes.
+11. Reload the plugins (Insert): the log says `plugins were loaded again`, RENAME still opens its window, and the page is still there.
+12. Backups: play once without the plugin until the game has saved, then with it. The question comes, and after "put back" and a save and a restart everything is there.
 
 ## Files it writes
 
@@ -160,10 +201,12 @@ All next to the `.asi`.
 
 | File | Format |
 |---|---|
-| `MoreOutfits.ini` | `[MoreOutfits]`, `outfits=64` (10 to 64), `rename=1`. Read once, at the start |
+| `MoreOutfits.ini` | `[MoreOutfits]`, `outfits=64` (10 to 64), `rename=1`, `backup=1`, and maybe `backup_folder=`. Read once, at the start |
 | `saved_outfits_names.txt` | UTF-8, one `5AFC0001=name` per line, only added to. The last line for a label wins |
 | `MoreOutfits.log` | Text, always added to |
 | `MoreOutfits-LICENSE.txt` | The licences. They must come with every copy, and the zip holds only the plugin |
+
+And in `%LOCALAPPDATA%\MoreOutfits\backups`: `outfits-<number> <date>.txt`, text with a checksum at the end (a changed file is not used), and `not-now.txt`.
 
 If the names file is lost, those outfits read "Outfit". The outfits themselves are fine. `~ < > { } \ %` aren't allowed in names,
 because the game could read them as formatting.
@@ -179,7 +222,6 @@ because the game could read them as formatting.
 - Scripts sit at other addresses in each launcher. The search tries the usual range first and then a wider one.
 - larp-more-better and VODKA log every access violation, even a handled one. Use `peek` for memory that may go away.
 - The plugin stands down if Vausito's `saved_outfits.asi` or the old `WardrobePages.asi` is loaded.
-- There is no ViceMenu or Kerosene page.
 
 ## Performance
 
@@ -201,7 +243,7 @@ no difference beyond normal variation. While you play, the search for a missing 
 ## Traps
 
 - **Don't make it unloadable.** The game runs our code from the start on. An early version crashed on a plugin reload, so the plugin now pins
-  itself, and a second copy does nothing.
+  itself, and a second copy only passes things on (`page.h`).
 - Don't change scripts before the engine has the slots, or `shared` before `native`.
 - Don't free the old lists or the texts. The menus keep pointers to them.
 - `GetTickCount` made an early version fail on PCs that had been on for 25 to 50 days. Watch the first try of every timer.
@@ -211,16 +253,16 @@ no difference beyond normal variation. While you play, the search for a missing 
 
 ## Release steps
 
-1. Change the version in the `loaded` line in `src/moreoutfits.cpp`, and in `README.md` (zip name, link, Tested). There is no other version number
-   in the code.
+1. Change `PAGE_VERSION` in `src/page.h`, the only version number in the code, and `README.md` (zip name, link, Tested).
 2. Run `build.bat`, then the offline tests and the checklist, with that exact file. `build\` isn't in git and can be older than the source.
 3. Make `more-outfits-<version>.zip`. The maintainer's packaging script does this. It refuses a plugin that contains private paths, and writes a
    `.sha256` file. The zip holds only:
    - `vicemod.json`: `id` (`more-outfits`), `name`, `version`, `author`, `game_build` (`1.0.2.1`), `needs.vicehook` (`0.14`)
    - `asi/MoreOutfits.asi`
 4. Release it on GitHub as a normal release, with a plain tag such as `v0.4.0`. Tags up to 0.3.4 end in `-preview`.
-5. Keep the warning about playing without the mod in every description.
-6. Never commit game files, saves, names files or logs.
+5. Kerosene's Workshop wants the bare `.asi`, not the zip.
+6. Keep the warning about playing without the mod in every description.
+7. Never commit game files, saves, names files or logs.
 
 ## Ideas dropped
 

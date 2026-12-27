@@ -8,15 +8,29 @@ files are changed, and your existing save works.
 - **Type your own names** with RENAME, up to 24 characters. With a controller you get an on-screen keyboard.
 - **Or pick one of the game's names**: Tab, or View on a controller, shows the game's own list in the same window.
 - **The trunk works too:** any of the 64 can go in it. The trunk itself still holds five.
+- **Backups of your outfits.** If they're gone, for example because you played without the mod, it offers to put them back.
+- **A page in Kerosene and ViceMenu** to back up now or put missing outfits back.
 - **No measurable frame rate cost** in our tests, see below.
 
 **The method, the RENAME window and much of the code are [Vausito](https://github.com/Vausito)'s**, from
 [More Saved Outfits and Rename](https://github.com/Vausito/more-saved-outfits-and-rename) (MIT). New here: outfits 32 to 64,
 typing with a controller, and the game's names in the RENAME window. Outfits 11 to 31 use the same slots in both mods. Install only one of them.
 
-> **Never start the game without the mod once you use outfits 11 and up.** Without it the game drops them at its next autosave,
-> which can come within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for
-> outfits 32 and up in Vausito's mod. Keep a backup of your saves.
+> **Don't play without the mod once you use outfits 11 and up.** Without it the game drops them at its next autosave, which can come
+> within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for outfits 32 and up in
+> Vausito's mod. If it happened, install the mod again: from 0.4.0 it has a backup and asks if it should put them back.
+
+## Changes in 0.4.0
+
+- **New: backups of your outfits.** A few seconds after an outfit changes, the mod writes all of them to small files in
+  `%LOCALAPPDATA%\MoreOutfits\backups`. That folder isn't in your mods folder, so removing the mod leaves it alone.
+- **New: it can put them back.** When you load a save that has lost outfits, a window asks if you want them back, with their names. After you say "Not now"
+  twice it stops asking. Outfits you removed yourself stay removed. Only empty slots are filled, so an outfit you have is never replaced.
+- **New: a page in Kerosene (Addons > More Outfits) and in ViceMenu**: Back Up Now, and Put Missing Outfits Back. In Kerosene you can also pick an older backup.
+  It uses the backups of the story you're playing; for another story's or an older one it asks you to press again.
+  Switching the addon off in Kerosene only hides this page; your outfits keep working.
+- Fixed: after a plugin reload (Insert), RENAME didn't open its window any more until you restarted the game.
+- Fixed: with ViceHook 0.34 and 0.35, names could only be typed in small letters.
 
 ## Changes in 0.3.4
 
@@ -47,7 +61,7 @@ On larp-more-better 0.8.1 with ViceHook 0.13.0, 0.3.3 showed all 64 too.
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop [`more-outfits-0.3.4.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.3.4-preview), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.4.0.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.4.0), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 
@@ -60,16 +74,34 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 
 ## Files next to the plugin
 
-- `MoreOutfits.ini`: `outfits=64` (10 to 64) and `rename=1` (0: the game's own list of names). Restart the game after a change.
+- `MoreOutfits.ini`: `outfits=64` (10 to 64), `rename=1` (0: the game's own list of names) and `backup=1` (0: no backups). Restart the game after a change.
+  With `backup_folder=C:\some\folder` the backups go somewhere else.
 - `saved_outfits_names.txt`: the names you typed. The save only holds a number for each, so back this file up with your saves.
 - `MoreOutfits.log`: what the mod found and did.
 
+The backups are in `%LOCALAPPDATA%\MoreOutfits\backups`, at most 30 small text files. They hold your outfits and their names, nothing else of the save.
+
 ## Tested
+
+0.4.0, 26 December 2026, on copies of a save, as Lucia:
+
+- **VODKA, ViceHook 0.35.0, Kerosene 0.15.0:** played and saved without the mod, so all outfits from slot 11 up were gone (96 outfits, 48 each). With the mod back it asked.
+  After "Not now" it asked again at the next start, and put all 96 back with the same clothes and names. All were there after a restart.
+  A much earlier save, loaded in between, got its own backup and none of the other outfits. Switching the addon off in Kerosene only took the page away.
+- **larp-more-better 0.8.1 with VISE 1.0.1:** the same question, and all 96 put back with the button in ViceMenu. The names file was gone; all names came from the backup. All were there after a restart.
+- The backups cost 2 to 3 microseconds a frame, measured with an earlier build of 0.4.0.
+
+The final 0.4.0 also ran on VODKA with VISE 0.9.9 and Kerosene 0.13.1: all 126 outfits of a full save were there and in the backup.
+Not tested in the game, only offline: the question after a lower `outfits=`, More Outfits 0.2 or Vausito's mod.
+
+If you wear a saved outfit with a vest over a top and load your save, the game can swap the vest for a hoodie, in the saved outfit too. It did that
+without this mod too, in one of its own ten slots (Kerosene was installed both times). The mod keeps the backup from before the swap.
+
+Up to 0.3.4:
 
 On copies of a save, 23 December 2026, on VODKA (VISE) and larp-more-better (ViceHook 0.13.0), in a shop's changing room as Lucia:
 all 64 slots filled; wearing, saving, deleting and the trunk, up to slot 64; autosave and reload. Renaming by keyboard was tested on
-VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. The game's names in 0.3.1: on VODKA with VISE 0.9.7, by keyboard and with a controller. The wardrobe as Jason, in 0.3.4: all rows show, and his ready-made outfits and single clothes can be worn. Not tested: saving, renaming and deleting as Jason, and
-typing names on ViceHook 0.16 or newer without VISE.
+VODKA, and with a controller on VODKA 0.9.2 with VISE 0.9.8. The game's names in 0.3.1: on VODKA with VISE 0.9.7, by keyboard and with a controller. The wardrobe as Jason, in 0.3.4: all rows show, and his ready-made outfits and single clothes can be worn. Not tested: saving, renaming and deleting as Jason.
 
 Frame rate, standing in the shop, one run each: larp-more-better 24.8 fps with the mod and 25.0 without; VODKA 26.8 with and 25.2
 without. That is normal variation between runs.

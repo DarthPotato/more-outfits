@@ -75,6 +75,10 @@ int main(int argc, char** argv) {
     OK(g_scripts[NS - 1].first + g_scripts[NS - 1].count == (int)(sizeof g_blocks / sizeof g_blocks[0])); for (int s = 1; s < NS; s++) OK(g_scripts[s].first == g_scripts[s - 1].first + g_scripts[s - 1].count);
     // changed scripts: each block must read as "changed" with the new limit
     { u8* m = load(f); const Script& n = g_scripts[1]; OK(state(m, n) == 1); for (int b = n.first; b < n.first + n.count; b++) put(m, g_blocks[b]); OK(state(m, n) == 2); VirtualFree(m, 0, MEM_RELEASE); }
+    {   // ViceHook changes GetAsyncKeyState: its answer must not count for Shift and Ctrl+V. Here it says that every key is down
+        u8* a = (u8*)GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetAsyncKeyState"); u8 was[6]; memcpy(was, a, 6); DWORD o; VirtualProtect(a, 6, PAGE_EXECUTE_READWRITE, &o); const u8 lie[6] = {0xB8, 0, 0x80, 0xFF, 0xFF, 0xC3}; memcpy(a, lie, 6);
+        OK(GetAsyncKeyState(VK_F24) < 0 && !ren::held(VK_F24)); OK(!ren::held(VK_F23)); memcpy(a, was, 6); VirtualProtect(a, 6, o, &o);
+    }
     using namespace ren; g_text.clear(); g_all = false; pad::begin(); push(0); OK(!pad::g_on); push(pad::A); OK(pad::g_on && g_text.empty());
     push(pad::A); OK(g_text == L"A"); push(pad::RIGHT); push(pad::A); OK(g_text == L"Ab"); push(pad::Y); push(pad::DOWN); push(pad::A); OK(g_text == L"Ab l"); push(pad::X); OK(g_text == L"Ab ");
     push(pad::RB); push(pad::A); OK(g_text.size() == 4 && g_text[3] == L'\u00EB'); push(pad::LEFT); push(pad::LEFT); OK(g_text.size() == 4); push(pad::UP); push(pad::UP); push(pad::A); OK(g_text[4] == L')' );

@@ -10,6 +10,8 @@
 #include <vector>
 #include <string>
 #include <cmath>
+namespace keep { extern bool g_on; static void tick(); static void stop(); static bool box_open(); static void on_key(DWORD vk, bool up, bool was); }  // backup.h: runs in our script
+namespace page { static void vicemenu(HMODULE self); }  // page.h
 namespace ren {
 static const u32 KEY = 0x5AFC0000, GENERIC = 0xCBE62F7C;  // GENERIC: "Outfit", shown with the number + 1
 static const int MAXLEN = 24;
@@ -18,15 +20,17 @@ static const u8 S_SET[7] = {0x56,0x57,0x53,0x85,0xC9,0x0F,0x84};
 typedef void (*SetCase)(u32, u32, u32);
 typedef void (*KeyFn)(DWORD, WORD, BYTE, BOOL, BOOL, BOOL, BOOL);
 static struct {
-    void (*scriptRegister)(HMODULE, void (*)()); void (*scriptWait)(DWORD); void (*keyboardHandlerRegister)(KeyFn); void (*blockGameInput)(uint32_t);
+    void (*scriptRegister)(HMODULE, void (*)()); void (*scriptWait)(DWORD); void (*keyboardHandlerRegister)(KeyFn); void (*keyboardHandlerUnregister)(KeyFn); void (*blockGameInput)(uint32_t);
     void (*drawRect)(float, float, float, float, uint32_t); void (*drawText)(const char*, float, float, float, uint32_t, int); float (*getTextWidth)(const char*, float);
     int (*textLabelGet)(uint32_t, char*, int);
-    void (*nativeInit)(uint64_t); uint64_t* (*nativeCall)();  // may be missing: the box is then in English
+    void (*nativeInit)(uint64_t); void (*nativePush64)(uint64_t); uint64_t* (*nativeCall)(); void (*showNotification)(const char*);  // may be missing: the box is then in English
     int (*createFont)(const char*, int, BOOL); void (*drawTextFont)(const char*, float, float, float, uint32_t, int, int); float (*getTextWidthFont)(const char*, float, int);  // may be missing: ViceHook's plain font
     void (*drawPoly)(const float*, int, uint32_t);  // may be missing: square keys
 } V;
 bool g_on = true; static HMODULE g_self = 0;
 static volatile LONG g_ready = 0;
+static bool g_can = false;     // the window can be shown: this ViceHook has everything for it
+static volatile LONG64 g_beat = 0;  // when our script last ran: after a plugin reload it may be gone
 
 // ---- names file ----
 struct Name { u32 key; std::string text; };
@@ -135,7 +139,7 @@ static u32 g_who = 0, g_slot = 0, g_was = 0, g_new = 0;
 static std::wstring g_text; static size_t g_caret = 0; static bool g_all = false; static wchar_t g_dead = 0; static bool g_fresh[256];
 
 static bool open(u32 who, u32 item) {  // game thread: RENAME pressed
-    if (!g_ready || g_state != CLOSED || !g_db) return false;
+    if (!g_on || !g_ready || g_state != CLOSED || !g_db || GetTickCount64() - (ULONGLONG)g_beat > 3000) return false;
     __try {
         u8* m = my_find(g_db, item); if (!m || *(u32*)(m + 0xC) != TYPE_OUTFIT) { say("rename: %08X is not a saved outfit", item); return false; }
         u32 slot = *(u32*)(m + 0x28); Case* c = one(who, slot);
@@ -157,6 +161,7 @@ static bool ask(u32 id, u8* out) {  // every call of the native goes through her
     if (id == REN_ASK) { thread = GetCurrentThreadId(); step = 1; *out = 0; return true; }
     if (id == REN_WAIT) {
         step = 0; g_poll = GetTickCount64(); LONG s = g_state;
+        if ((s == ASKED || s == OPEN) && g_poll - g_beat > 10000) { say("rename: our script is gone, box closed"); InterlockedExchange(&g_state, CLOSED); s = CLOSED; }  // the menu must not wait for ever
         if (s == READY) { apply(); InterlockedExchange(&g_state, CLOSED); } else if (s == CANCEL) InterlockedExchange(&g_state, CLOSED);
         *out = s == ASKED || s == OPEN; return true;
     }
@@ -188,9 +193,14 @@ static bool caps() {
 #ifndef REN_CAPS
 #define REN_CAPS caps
 #endif
+// Is this key down? ViceHook changes user32's GetAsyncKeyState and answers "no" while the game's input is held back, which is all the time
+// our window is open: Shift and Ctrl+V did nothing (seen with 0.35.0). So this asks Windows itself, one step below.
+static bool held(int k) {
+    typedef SHORT (WINAPI* Fn)(int); static const Fn real = (Fn)(void*)GetProcAddress(GetModuleHandleW(L"win32u.dll"), "NtUserGetAsyncKeyState");
+    return (real ? real(k) : GetAsyncKeyState(k)) < 0;
+}
 static void type(DWORD vk, BYTE scan) {  // with the player's own layout, accents included
-    u8 st[256] = {0}; auto held = [&](int k) { if (GetAsyncKeyState(k) < 0) st[k] = 0x80; };
-    for (int k : {VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU}) held(k);
+    u8 st[256] = {0}; for (int k : {VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU}) if (held(k)) st[k] = 0x80;
     if (REN_CAPS()) st[VK_CAPITAL] = 1;
     HKL kl = REN_LAYOUT();
     wchar_t o[8]; int n = REN_UNICODE(vk, scan, st, o, 8, 4, kl);  // 4: does not touch the keyboard's own state
@@ -218,7 +228,6 @@ static std::wstring clipboard() {
     if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) if (const wchar_t* p = (const wchar_t*)GlobalLock(h)) { r.assign(p, wcsnlen(p, std::min<size_t>(GlobalSize(h) / 2, 1000))); GlobalUnlock(h); }
     CloseClipboard(); return r;
 }
-static bool held(int k) { return GetAsyncKeyState(k) < 0; }
 #ifndef REN_CLIPBOARD  // the tests give their own
 #define REN_CLIPBOARD clipboard
 #endif
@@ -244,6 +253,7 @@ static void on_key(DWORD vk, WORD, BYTE scan, BOOL, BOOL alt, BOOL was, BOOL up)
     // Alt+Tab, Shift, Windows, F keys, Print Screen, volume: no reason to change from the pad's buttons to the keyboard's
     const bool typing = !(vk == VK_SHIFT || vk == VK_MENU || (vk >= VK_LSHIFT && vk <= VK_LAUNCH_APP2 && vk != VK_LCONTROL && vk != VK_RCONTROL) || vk == VK_LWIN || vk == VK_RWIN || vk == VK_SNAPSHOT || (vk >= VK_F1 && vk <= VK_F24));
     if (!up && typing) g_padLast = false;
+    if (keep::box_open()) { if (!up && typing) pad::g_on = false; keep::on_key(vk, up != 0, was != 0); return; }
     if (g_state != OPEN) return;
     if (up) {
         g_fresh[vk] = false;
@@ -348,9 +358,12 @@ static bool screen(SIZE* s) { RECT c = {}; HWND w = GetForegroundWindow(); if (!
 #ifndef REN_SCREEN  // the tests give their own
 #define REN_SCREEN screen
 #endif
-static void draw() {
+static void measure() {
     SIZE c = {}; if (REN_SCREEN(&c) && c.cx >= 640 && c.cy >= 360) { g_w = (float)c.cx; g_h = (float)c.cy; g_k = g_h / 1080; }
     fonts();
+}
+static void draw() {
+    measure();
     // the game's page behind, dimmed; its own prompts at the bottom hidden
     rect(0, 0, g_w, g_h, 0x0C0B11DB);
     { const float y = px(950), step = std::max(1.0f, px(2)), n = floorf(px(47) / step); for (float i = 0; i < n; i++) rect(0, y + i * step, g_w, step, 0x0C0B1100 | (u32)(255 * (i + 0.5f) / n)); rect(0, y + n * step, g_w, g_h - y - n * step, 0x0C0B11FF); }
@@ -381,9 +394,9 @@ static void missing() {
 }
 static bool label_exists(u32 k) { char b[16]; return V.textLabelGet(k, b, sizeof b) > 0; }
 static std::string game_text(u32 k, const char* none) { char b[128]; return V.textLabelGet(k, b, sizeof b) > 0 && b[0] ? b : none; }
+static void page_name() { std::wstring page = wide(game_text(0xC2C6A68B, g_words->page)); if (!page.empty()) CharUpperW(&page[0]); g_page = utf8(page); }  // "Saved Outfits"
 static void begin() {
-    language();
-    std::wstring page = wide(game_text(0xC2C6A68B, g_words->page)); if (!page.empty()) CharUpperW(&page[0]); g_page = utf8(page);  // "Saved Outfits"
+    language(); page_name();
     char h[256]; snprintf(h, sizeof h, g_words->hint, game_text(GENERIC, "Outfit").c_str()); g_hint = h;
     g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; pre::g_on = false; memset(g_fresh, 0, sizeof g_fresh);
     char b[256] = ""; const char* t = find(g_was); if (!t && g_was != GENERIC && V.textLabelGet(g_was, b, sizeof b) > 0) t = b;
@@ -391,22 +404,33 @@ static void begin() {
     shield::hold(300); int n = shield::up(g_game); say("rename: box opened, %d input functions held", n);
     InterlockedExchange(&g_state, OPEN);
 }
+static u32 new_label(const std::string& u) {  // a label of ours for this text; 0: it could not be saved
+    u32 held[256]; int n = 0; if (g_game && used(held, &n, 256)) for (int i = 0; i < n; i++) g_next = std::max(g_next, held[i] + 1);  // even if the names file was lost
+    while ((g_next & 0xFFFF0000) == KEY && label_exists(g_next)) g_next++;  // a text of the game, by chance
+    if ((g_next & 0xFFFF0000) != KEY || !save(g_next, u)) return 0;
+    const u32 k = g_next++; g_names.push_back({k, u}); give(k, u.c_str()); return k;
+}
+static bool name_again(u32 key, const std::string& t) {  // the text of a label that is in the save, but no longer in the names file
+    if (!g_hooked || find(key) || !save(key, t)) return false; g_names.push_back({key, t}); give(key, t.c_str()); return true;
+}
+static u32 label_for(u32 key, const std::string& t) {  // for a backup: the label it had, if that still means the same
+    if (!g_hooked || t.empty()) return 0; const char* now = find(key); if (now && t == now) return key;
+    if (!V.textLabelGet) return 0;  // ViceHook 0.14 and 0.15
+    const std::string u = utf8(clean(wide(t))); return u.empty() ? 0 : new_label(u);
+}
 static void finish() {
     if (g_done == 3) { g_done = 0; if (g_state == OPEN) InterlockedExchange(&g_state, READY); return; }  // pre::pick() has set g_new
     std::wstring t = clean(g_text); std::string u = utf8(t); const char* old = find(g_was);
     if (g_done == 2 || (old && u == old)) { g_done = 0; InterlockedExchange(&g_state, CANCEL); return; }
     if (t.empty()) g_new = GENERIC;
     else {
-        u32 held[256]; int n = 0; if (g_game && used(held, &n, 256)) for (int i = 0; i < n; i++) g_next = std::max(g_next, held[i] + 1);  // even if the names file was lost
-        while ((g_next & 0xFFFF0000) == KEY && label_exists(g_next)) g_next++;  // a text of the game, by chance
-        if ((g_next & 0xFFFF0000) != KEY || !save(g_next, u)) { say("rename: could not save the name, nothing changed"); g_done = 0; InterlockedExchange(&g_state, CANCEL); return; }
-        g_new = g_next++; g_names.push_back({g_new, u}); give(g_new, u.c_str());
-        say("rename: text of %08X ready%s", g_new, texts_ok() ? "" : ": UNEXPECTED, the game no longer asks the plugin for texts (another mod?)");
+        const u32 k = new_label(u); if (!k) { say("rename: could not save the name, nothing changed"); g_done = 0; InterlockedExchange(&g_state, CANCEL); return; }
+        g_new = k; say("rename: text of %08X ready%s", g_new, texts_ok() ? "" : ": UNEXPECTED, the game no longer asks the plugin for texts (another mod?)");
     }
     g_done = 0; if (g_state == OPEN) InterlockedExchange(&g_state, READY);
 }
 static void tick() {
-    static ULONGLONG close = 0; static bool held = false; LONG s = g_state; ULONGLONG now = GetTickCount64();
+    static ULONGLONG close = 0; static bool held = false; LONG s = g_state; ULONGLONG now = GetTickCount64(); g_beat = now;
     if (!g_ready) {  // ready once the game answers for one of its own names
         static ULONGLONG last = 0, t0 = now; static bool told = false; if (now - last < 1000) return; last = now;
         if (g_game && label_exists(0xA1C4C511) && label_exists(0x740DD39B)) { g_ready = 1; say("rename: ready"); }
@@ -418,40 +442,58 @@ static void tick() {
     if (s == OPEN) pad::tick();
     if (s == OPEN && g_done) { finish(); s = g_state; }
     if (s == OPEN) draw();
-    if (s != CLOSED) close = now;
+    const bool other = keep::box_open(); if (other) held = true;  // the question of backup.h: the same for its keys
+    if (s != CLOSED || other) close = now;
     if (!held) return;
     // 2 (A, B and the D-pad) also hides them from pad.h: only where the shield does not hold the pad back itself.
     // The game gets its keys back once the keys that close the box are up again (5 s at most): Ctrl and Backspace are its BACK
-    bool down = false; for (int k : {VK_RETURN, VK_ESCAPE, VK_BACK, VK_CONTROL, VK_LBUTTON}) down |= GetAsyncKeyState(k) < 0;
-    if (s != OPEN) down |= pad::held();
-    if (s != CLOSED || now - close < 200 || (down && now - close < 5000)) { V.blockGameInput(shield::has_pad() ? 1 | 4 : 1 | 2 | 4); shield::hold(150); }
+    bool down = false; for (int k : {VK_RETURN, VK_ESCAPE, VK_BACK, VK_CONTROL, VK_LBUTTON}) down |= ren::held(k);
+    if (s != OPEN && !other) down |= pad::held();
+    if (s != CLOSED || other || now - close < 200 || (down && now - close < 5000)) { V.blockGameInput(shield::has_pad() ? 1 | 4 : 1 | 2 | 4); shield::hold(150); }
     else { held = false; shield::down(); }
 }
+static volatile LONG g_loops = 0, g_started = 0;
 static void main_loop() {
-    V.keyboardHandlerRegister(on_key);
-    for (;;) { __try { tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 5) say("rename: error in the box"); InterlockedExchange(&g_state, CLOSED); } V.scriptWait(0); }
+    const LONG me = InterlockedIncrement(&g_loops); InterlockedExchange(&g_state, CLOSED);
+    if (V.keyboardHandlerRegister) { if (V.keyboardHandlerUnregister) V.keyboardHandlerUnregister(on_key); V.keyboardHandlerRegister(on_key); }
+    page::vicemenu(g_self);
+    for (;; V.scriptWait(0)) {
+        if (g_loops != me) { V.scriptWait(60000); continue; }  // a newer one runs (installed twice)
+        if (g_can) __try { tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 5) say("rename: error in the box"); InterlockedExchange(&g_state, CLOSED); }
+#ifdef MO_TEST
+        static LARGE_INTEGER hz, t0; if (!hz.QuadPart) QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&t0);
+#endif
+        __try { keep::tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; say("backup: error"); if (++n >= 3) { say("backup: switched off until the next start"); keep::stop(); } }
+#ifdef MO_TEST
+        static double most = 0, sum = 0; static int n = 0; LARGE_INTEGER t1; QueryPerformanceCounter(&t1); const double us = (t1.QuadPart - t0.QuadPart) * 1e6 / hz.QuadPart; sum += us; most = std::max(most, us);
+        if (++n == 1800) { say("perf: backup.h, 1800 frames: %.2f us each, the longest %.0f us", sum / n, most); n = 0; sum = most = 0; }
+#endif
+    }
 }
+static void script() { if (g_started) V.scriptRegister(g_self, main_loop); }
 static void start(HMODULE vh) {
     load(); g_hooked = hook_texts();  // first of all: names already typed must show, even with rename=0
-    if (!g_hooked) { say("rename: text search not as expected (other game version, or another mod): RENAME stays as it was"); return; }
-    for (auto& n : g_names) give(n.key, n.text.c_str());
-    if (!g_on) { say("rename: off (rename=0)"); return; }
+    if (!g_hooked) say("rename: text search not as expected (other game version, or another mod): RENAME stays as it was");
+    else { for (auto& n : g_names) give(n.key, n.text.c_str()); if (!g_on) say("rename: off (rename=0)"); }
     const char* miss = 0;
 #define GET(f) if (!(*(void**)&V.f = (void*)GetProcAddress(vh, #f))) miss = #f
-    GET(scriptRegister); GET(scriptWait); GET(keyboardHandlerRegister); GET(blockGameInput); GET(drawRect); GET(drawText); GET(getTextWidth); GET(textLabelGet);
+#define MAY(f) *(void**)&V.f = (void*)GetProcAddress(vh, #f)
+    GET(keyboardHandlerRegister); GET(blockGameInput); GET(drawRect); GET(drawText); GET(getTextWidth); GET(textLabelGet);
+    MAY(keyboardHandlerUnregister); MAY(nativeInit); MAY(nativePush64); MAY(nativeCall); MAY(showNotification); MAY(createFont); MAY(drawTextFont); MAY(getTextWidthFont); MAY(drawPoly);
+    GET(scriptRegister); GET(scriptWait);
 #undef GET
-    *(void**)&V.nativeInit = (void*)GetProcAddress(vh, "nativeInit"); *(void**)&V.nativeCall = (void*)GetProcAddress(vh, "nativeCall");
-    *(void**)&V.createFont = (void*)GetProcAddress(vh, "createFont"); *(void**)&V.drawTextFont = (void*)GetProcAddress(vh, "drawTextFont"); *(void**)&V.getTextWidthFont = (void*)GetProcAddress(vh, "getTextWidthFont");
-    *(void**)&V.drawPoly = (void*)GetProcAddress(vh, "drawPoly");
-    if (miss) { say("rename: this ViceHook has no %s: RENAME stays as it was", miss); return; }
-    __try { if (memcmp(g_game + R_SETNAME, S_SET, 7) || memcmp(g_game + R_SETNUM, S_SET, 7)) { say("rename: engine code not as expected: RENAME stays as it was"); return; } }
-    __except (EXCEPTION_EXECUTE_HANDLER) { say("rename: engine code not readable: RENAME stays as it was"); return; }
-    V.scriptRegister(g_self, main_loop);
+#undef MAY
+    if (miss) say("rename: this ViceHook has no %s: RENAME stays as it was", miss);
+    bool names = false; __try { names = !memcmp(g_game + R_SETNAME, S_SET, 7) && !memcmp(g_game + R_SETNUM, S_SET, 7); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (!names) { say("rename: engine code not as expected: RENAME stays as it was, no backups"); g_on = keep::g_on = false; }
+    g_can = !miss && names; if (!g_can || !g_hooked) g_on = false;
+    if (V.scriptRegister && V.scriptWait) { InterlockedExchange(&g_started, 1); script(); }
 }
 // Worker thread, all the time. base: script "shared", or 0. Like the slots, the button is only changed once it has been in memory,
 // unchanged, for 5 seconds: writing while the game loads the script crashes it.
 static void watch(u8* base, bool go) {
     static u8* was = 0; static int st = 0; static DWORD since = 0; static bool told = false;
+    if (!g_on) return;
     if (!base) { was = 0; return; }
     int x = look(base, g_ren); DWORD now = GetTickCount();
     if (base != was || x != st) { was = base; st = x; since = now; return; }
