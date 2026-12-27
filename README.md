@@ -89,6 +89,7 @@ The backups are in `%LOCALAPPDATA%\MoreOutfits\backups`, at most 30 small text f
   After "Not now" it asked again at the next start, and put all 96 back with the same clothes and names. All were there after a restart.
   A much earlier save, loaded in between, got its own backup and none of the other outfits. Switching the addon off in Kerosene only took the page away.
 - **larp-more-better 0.8.1 with VISE 1.0.1:** the same question, and all 96 put back with the button in ViceMenu. The names file was gone; all names came from the backup. All were there after a restart.
+- **larp-more-better 0.9.1, 27 December:** with VISE 1.1.0, outfit 56 put on from the wardrobe and the longer list. With ViceHook 0.35.0 and Kerosene 0.15.0, 96 outfits put back from a backup.
 - The backups cost 2 to 3 microseconds a frame, measured with an earlier build of 0.4.0.
 
 The final 0.4.0 also ran on VODKA with VISE 0.9.9 and Kerosene 0.13.1: all 126 outfits of a full save were there and in the backup.
