@@ -3,6 +3,8 @@
 // keyboard itself (GetAsyncKeyState, Raw Input) and hands keys and pads to the game through GameInput. Those few functions
 // are replaced when the box opens and put back when it closes. Method and parts of the code from Kerosene (src/pads.cpp), MIT
 // License, Copyright (c) 2026 ACDevkit and the Kerosene contributors: see THIRD-PARTY.txt.
+// Newer launchers read input in a DLL next to their .exe (Anachronic: hustler_game.dll, larp-more-better 0.9: larp_runtime.dll). Anachronic
+// also gives the game no GameInput: there the pad is what that DLL gets from XInput.
 #pragma once
 #include <intrin.h>
 namespace shield {
@@ -43,31 +45,65 @@ static bool WINAPI h_pad(void* s, unsigned* st) {
     if (r && st && g && active()) { note(st); memset(st, 0, 28); } return r;
 }
 
+// The same from XInput, for a launcher without GameInput. All four pads count as one: the layer may ask for each in turn
+struct XPad { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };
+static DWORD (WINAPI* o_xpad)(DWORD, XPad*) = 0; static volatile LONG g_xp[4];
+static DWORD WINAPI h_xpad(DWORD i, XPad* s) {
+    const DWORD r = o_xpad(i, s); if (i > 3 || !s || !active()) return r;
+    if (r) { g_xp[i] = 0; return r; }
+    static const struct { WORD x; unsigned g; } MAP[] = {{0x10, 1}, {0x20, 2}, {0x1000, 4}, {0x2000, 8}, {0x4000, 0x10}, {0x8000, 0x20}, {1, 0x40}, {2, 0x80}, {4, 0x100}, {8, 0x200}, {0x100, 0x400}, {0x200, 0x800}};
+    unsigned b = 0; for (auto& m : MAP) if (s->buttons & m.x) b |= m.g;
+    if (s->ly > 19660) b |= 0x40; if (s->ly < -19660) b |= 0x80; if (s->lx < -19660) b |= 0x100; if (s->lx > 19660) b |= 0x200;
+    g_xp[i] = (LONG)b; unsigned st[7] = {(unsigned)(g_xp[0] | g_xp[1] | g_xp[2] | g_xp[3])}; note(st);
+    memset(&s->buttons, 0, sizeof *s - sizeof s->packet); s->packet ^= 0x80000000;  // another number: the layer must not take it for what it knows already
+    return r;
+}
+
 struct Slot { void** at; void* mine; void** orig; const char* name; bool in; };
-static Slot g_s[7]; static int g_n = 0;
+static Slot g_s[8]; static int g_n = 0;
 static bool write(void** at, void* v) {
     DWORD old; if (!VirtualProtect(at, 8, PAGE_READWRITE, &old)) return false;
     InterlockedExchangePointer(at, v); VirtualProtect(at, 8, old, &old); return true;
 }
 static void add(void** at, void* mine, void** orig, const char* name) {
     for (int i = 0; i < g_n; i++) if (g_s[i].orig == orig) return;
-    if (g_n < 7) { *orig = *at; g_s[g_n++] = {at, mine, orig, name, false}; }
+    if (g_n < 8) { *orig = *at; g_s[g_n++] = {at, mine, orig, name, false}; }
 }
-static void find_layer() {  // the layer's .exe
-    u8* b = (u8*)GetModuleHandleW(0); auto* nt = (IMAGE_NT_HEADERS64*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
-    auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT]; if (!dir.VirtualAddress) return;
+static void** g_xat = 0; static wchar_t g_where[MAX_PATH] = L"";  // the layer's XInputGetState; the layer's file, for the log
+static bool imports(u8* b, bool take) {  // does this module read Raw Input? take: note where it gets keys, mouse and pad from
+    bool raw = false; auto* nt = (IMAGE_NT_HEADERS64*)(b + ((IMAGE_DOS_HEADER*)b)->e_lfanew);
+    auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT]; if (!dir.VirtualAddress) return false;
     for (auto* d = (IMAGE_IMPORT_DESCRIPTOR*)(b + dir.VirtualAddress); d->Name; d++) {
-        if (_stricmp((char*)(b + d->Name), "user32.dll") || !d->OriginalFirstThunk) continue;
+        const bool pad = !_strnicmp((char*)(b + d->Name), "xinput", 6);
+        if ((!pad && _stricmp((char*)(b + d->Name), "user32.dll")) || !d->OriginalFirstThunk) continue;
         auto* n = (IMAGE_THUNK_DATA64*)(b + d->OriginalFirstThunk); auto* f = (IMAGE_THUNK_DATA64*)(b + d->FirstThunk);
         for (; n->u1.AddressOfData; n++, f++) {
             if (IMAGE_SNAP_BY_ORDINAL64(n->u1.Ordinal)) continue;
             const char* s = ((IMAGE_IMPORT_BY_NAME*)(b + n->u1.AddressOfData))->Name; void** at = (void**)&f->u1.Function;
-            if (!strcmp(s, "GetAsyncKeyState")) add(at, (void*)h_async, (void**)&o_async, s);
+            if (!strcmp(s, "GetRawInputData")) raw = true;
+            if (!take) continue;
+            if (pad) { if (!strcmp(s, "XInputGetState")) g_xat = at; }
+            else if (!strcmp(s, "GetAsyncKeyState")) add(at, (void*)h_async, (void**)&o_async, s);
             else if (!strcmp(s, "GetKeyState")) add(at, (void*)h_key, (void**)&o_key, s);
             else if (!strcmp(s, "GetKeyboardState")) add(at, (void*)h_board, (void**)&o_board, s);
             else if (!strcmp(s, "GetRawInputData")) add(at, (void*)h_raw, (void**)&o_raw, s);
         }
     }
+    return raw;
+}
+static void find_layer() {  // the .exe, or the file right next to it that reads Raw Input
+    static bool done = false; if (done) return; done = true;
+    HMODULE exe = GetModuleHandleW(0), in = exe; wchar_t a[MAX_PATH] = L"", f[MAX_PATH] = L""; GetModuleFileNameW(0, a, MAX_PATH);
+    const wchar_t* end = wcsrchr(a, L'\\'); const size_t n = end ? end + 1 - a : 0; wcscpy_s(g_where, a + n);
+    if (n && !imports((u8*)exe, false)) {
+        static HMODULE m[2048]; DWORD got = 0; if (!K32EnumProcessModules(GetCurrentProcess(), m, sizeof m, &got)) got = 0;
+        for (DWORD i = 0; i < got / sizeof *m && i < 2048 && in == exe; i++) {
+            if (m[i] == exe || !GetModuleFileNameW(m[i], f, MAX_PATH) || _wcsnicmp(a, f, n) || wcschr(f + n, L'\\')) continue;
+            bool other = false; for (const wchar_t* o : {L"SDL", L"vise", L"ViceHook", L"xinput"}) other |= !_wcsnicmp(f + n, o, wcslen(o));  // a library, the plugins' own host
+            if (!other && imports((u8*)m[i], false)) { in = m[i]; wcscpy_s(g_where, f + n); }
+        }
+    }
+    imports((u8*)in, true);
 }
 typedef HRESULT (WINAPI* GiCreate)(void**);
 static GiCreate find_create(u8* b) {  // the game's import of GameInputCreate (the layer empties the import directory: found by the DLL name)
@@ -106,6 +142,7 @@ static void find_gameinput(u8* game) {
 static int up(u8* game) {  // when the box opens; the number of functions replaced
     __try { find_layer(); } __except (EXCEPTION_EXECUTE_HANDLER) {}
     __try { find_gameinput(game); } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    if (!o_pad && g_xat) add(g_xat, (void*)h_xpad, (void**)&o_xpad, "pad (XInput)");
     int n = 0;
     for (int i = 0; i < g_n; i++) __try {
         Slot& s = g_s[i];
@@ -114,7 +151,7 @@ static int up(u8* game) {  // when the box opens; the number of functions replac
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return n;
 }
-static bool has_pad() { for (int i = 0; i < g_n; i++) if (g_s[i].orig == (void**)&o_pad) return g_s[i].in; return false; }
+static bool has_pad() { for (int i = 0; i < g_n; i++) if (g_s[i].in && (g_s[i].orig == (void**)&o_pad || g_s[i].orig == (void**)&o_xpad)) return true; return false; }
 static void hold(unsigned ms) { InterlockedExchange64(&g_until, (LONG64)GetTickCount64() + ms); }
 static void down() {  // put back; if someone hooked on top of us, we stay underneath and only pass calls on
     for (int i = 0; i < g_n; i++) __try { Slot& s = g_s[i]; if (s.in && *s.at == s.mine && write(s.at, *s.orig)) s.in = false; } __except (EXCEPTION_EXECUTE_HANDLER) {}

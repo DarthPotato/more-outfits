@@ -1,0 +1,4 @@
+LIBRARY xinput1_4
+EXPORTS
+  XInputGetState=fake_get
+  XInputSetState=fake_set

@@ -421,6 +421,7 @@ static bool hook_engine() {
 }
 
 #include "backup.h"
+#include "worn.h"
 #include "page.h"
 
 // ---- scripts ----
@@ -573,6 +574,7 @@ static DWORD WINAPI worker(LPVOID) {
     if (GetModuleHandleW(L"saved_outfits.asi")) { say("Vausito's More Saved Outfits is there too: leaving the wardrobe to it"); return 0; }
     if (GetModuleHandleW(L"WardrobePages.asi")) { say("the old More Outfits 0.1 is still installed (WardrobePages.asi): nothing will be changed"); return 0; }
     if (!hook_engine()) return 0;
+    worn::hook();
     ren::start(GetModuleHandleW(L"ViceHook.dll"));
     DWORD t0 = GetTickCount(), scan = 0, filled = 0, out = 0; int outs = 0; bool begun = false, warned = false;
     for (;; Sleep(100)) {

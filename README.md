@@ -20,6 +20,13 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 > within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for outfits 32 and up in
 > Vausito's mod. If it happened, install the mod again: from 0.4.0 it has a backup and asks if it should put them back.
 
+## Changes in 0.4.1
+
+- Fixed: after deleting an outfit from 11 up while you wore it, the wardrobe locked all clothes and couldn't save,
+  until you put on a saved outfit. A save that is in that state is put right when you load it.
+- Fixed: on Anachronic, the RENAME window didn't work with a controller, and what you typed also moved the list behind it and could press
+  its buttons. larp-more-better 0.9 reads the keyboard in a similar way, so it got the same change; not tested in the game there.
+
 ## Changes in 0.4.0
 
 - **New: backups of your outfits.** A few seconds after an outfit changes, the mod writes all of them to small files in
@@ -61,7 +68,7 @@ On larp-more-better 0.8.1 with ViceHook 0.13.0, 0.3.3 showed all 64 too.
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop [`more-outfits-0.4.0.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.4.0), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.4.1.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.4.1), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 
@@ -82,6 +89,14 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 The backups are in `%LOCALAPPDATA%\MoreOutfits\backups`, at most 30 small text files. They hold your outfits and their names, nothing else of the save.
 
 ## Tested
+
+0.4.1, 27 December 2026, on Anachronic 1.0.1 with VISE 1.1.0 and Kerosene 0.13.1, on a copy of a save, as Jason:
+
+- Deleting a worn outfit from 11 up: right after saving it, after putting it on from the list, and after leaving the changing room and coming back.
+  Each time other clothes could be put on right after. With 0.4.0 they were all locked. The game's own ten slots, and deleting an outfit that isn't worn, work as before.
+- RENAME by keyboard, and with a virtual Xbox controller: typing, the game's names, back and save, and the list behind it stays where it is.
+- Not tested in the game: a real controller, PlayStation controllers, and 0.4.1 on VODKA and larp-more-better.
+- The game stopped twice with a graphics driver reset during these tests, with two earlier test builds. It didn't come back in 17 minutes with the final one. The cause isn't known.
 
 0.4.0, 26 December 2026, on copies of a save, as Lucia:
 

@@ -3,7 +3,7 @@
 A ViceHook/VISE plugin (one `.asi`, C++) that gives each character up to 64 saved outfits instead of 10, with typed names.
 Everything happens in memory, for GTA VI 1.0.2.1 only.
 
-What players see is in [README.md](README.md). This file describes version 0.4.0. "Unverified" means nobody has confirmed
+What players see is in [README.md](README.md). This file describes version 0.4.1. "Unverified" means nobody has confirmed
 it in the game.
 
 The method and much of the code are Vausito's (MIT):
@@ -24,6 +24,7 @@ The method and much of the code are Vausito's (MIT):
 | `src/page.h` | The page in Kerosene and ViceMenu, and the way back after a plugin reload |
 | `src/pad.h` | The on-screen keyboard for controllers. Included inside `rename.h` |
 | `src/preset.h` | The game's own names in that window. Included inside `rename.h` |
+| `src/worn.h` | An outfit of ours that is deleted while it is worn |
 | `src/input_shield.h` | Keeps keys and buttons from the game while the window is open. Partly from Kerosene |
 | `src/files.h` | Files next to the `.asi`, with wide paths |
 | `tests/offline.cpp`, `tests/test.bat` | Offline tests |
@@ -107,6 +108,16 @@ every second that they are still in use. Rows come last, when the engine and the
 - The changed button calls a native we already redirect, with the ids from the table above.
 - Names of one kind are numbered as the game does it, with the first free number.
 
+### The worn outfit (`worn.h`)
+
+- A character's record in the store (0x948 bytes) has the worn slot at +0x20 and the one the game goes back to at +0x24. `9D26590D` is
+  "Current Outfit": a working copy of what is worn, not saved. The native `_SET_ACTIVE_PERSCHAR_OUTFIT_HASH` sets them.
+- The wardrobe deletes with `_SET_HANDLE_OF_PERSCHAR_OUTFIT` (character, a new empty outfit, slot), **not** with
+  `_RESET_STORED_PERSCHAR_OUTFIT`. If one of its own ten is worn it says "Current Outfit" first. For our slots it doesn't, so we do it,
+  in the one call that native makes (`3E907AA`). It has to be before the delete: 5 ms later the clothes in the open wardrobe are already
+  locked, and stay locked until another outfit is put on.
+- Saves made by 0.4.0 or older after such a delete: `worn::tick` looks twice a second and says "Current Outfit" then.
+
 ### Backups (`backup.h`)
 
 - An outfit is a small inventory: a list of `{ item, style }`, two 32-bit numbers each. A backup holds that list, the slot, the name label with its text, and the number.
@@ -176,6 +187,7 @@ The tests cover slot order, the longer enum at 32, 40, 58 and 64 outfits, refusi
 controller keyboard, the list of the game's names, and the keys. They also cover finding all four scripts and, with the game's exe, the engine hooks. They don't cover the menu rows.
 
 `tests\test_backup.bat [the game's exe]` tests the backups on a made-up engine; with the exe it also checks the eleven functions. `tests\test_reload.bat <the game's exe>` needs `build.bat` first.
+`tests\test_layer.bat` tests the input shield with a made-up launcher DLL and a made-up XInput.
 
 ### In-game checklist
 
@@ -219,6 +231,10 @@ because the game could read them as formatting.
   too. The plugin only uses it when it can't hold the controller back itself (`shield::has_pad`).
 - VISE also sends controller buttons to key handlers, as keys `0xC3` and up. `on_key` must not treat them as typing.
 - **larp-more-better** reads the keyboard itself, so `blockGameInput` isn't enough there. That is why `input_shield.h` exists.
+- **Launchers that read input in a DLL next to their .exe:** Anachronic 1.0.1 (`hustler_game.dll`) and larp-more-better 0.9 (`larp_runtime.dll`).
+  Anachronic gives the game no GameInput, so there the pad is held back at that DLL's `XInputGetState`. PlayStation controllers are read
+  another way there (HID) and are not held back, unless they show up as an Xbox controller. The log says what is held: `rename: box opened, 3 input functions held in hustler_game.dll, pad: XInput`.
+- **Anachronic ties its prepared shaders to the folder of the program.** A copy in a new folder prepares all 111,168 again.
 - Scripts sit at other addresses in each launcher. The search tries the usual range first and then a wider one.
 - larp-more-better and VODKA log every access violation, even a handled one. Use `peek` for memory that may go away.
 - The plugin stands down if Vausito's `saved_outfits.asi` or the old `WardrobePages.asi` is loaded.

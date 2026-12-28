@@ -28,9 +28,10 @@ static u8* map_exe(const char* name, size_t* size) {
 static void engine_test(const char* exe) {  // on a copy of the game's code; nothing of the game runs
     size_t size = 0; u8* m = map_exe(exe, &size); OK(m != 0); if (!m) return;
     std::vector<u8> before(m, m + size); g_game = m; OK(hook_engine());
+    OK(worn::hook() && target(m + worn::R_CALL_SET) == g_page + 240 && *(void**)(g_page + 246) == (void*)worn::my_set && worn::g_set == (void*)(m + 0x3E96300) && !worn::hook());  // a second time: not our business any more
     int calls = 0; for (u32 r : R_FIND) calls += target(m + r) == g_page + 16; OK(calls == NF);
     size_t odd = 0; for (size_t i = 0; i < size; i++) if (m[i] != before[i]) {
-        bool ours = i >= R_CALL && i < R_CALL + 5; for (u32 r : R_FIND) ours |= i > r && i < r + 5ull; for (u64 r : R_OWN) ours |= i >= r && i < r + 5; for (u64 r : R_UNL) ours |= i >= r && i < r + 5; odd += !ours; }
+        bool ours = i >= R_CALL && i < R_CALL + 5; for (u32 r : R_FIND) ours |= i > r && i < r + 5ull; for (u64 r : R_OWN) ours |= i >= r && i < r + 5; for (u64 r : R_UNL) ours |= i >= r && i < r + 5; ours |= i > worn::R_CALL_SET && i < worn::R_CALL_SET + 5; odd += !ours; }
     OK(!odd); OK(!memcmp(m + R_ITEM, &before[R_ITEM], 64));  // nothing else changed, the function itself least of all
     set(64); const u32 mine = ITEM_BASE | (g_new[g_extra - 1] & 0xFFFF); int db = 0; auto ask = [&](u32 id) { return ((FindItem)target(m + R_FIND[7]))(&db, id); };
     jump_to(m + R_ITEM, (void*)fake_find<0>); OK(ask(mine) && *(u32*)(ask(mine) + 8) == mine && *(u32*)(ask(mine) + 0x28) == g_new[g_extra - 1] && ask(ITEMS[0]) == g_fake[0] && !ask(0x12345678)); OK(g_calls[0] > 0);

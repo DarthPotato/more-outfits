@@ -11,6 +11,7 @@
 #include <string>
 #include <cmath>
 namespace keep { extern bool g_on; static void tick(); static void stop(); static bool box_open(); static void on_key(DWORD vk, bool up, bool was); }  // backup.h: runs in our script
+namespace worn { static void tick(); }  // worn.h: too
 namespace page { static void vicemenu(HMODULE self); }  // page.h
 namespace ren {
 static const u32 KEY = 0x5AFC0000, GENERIC = 0xCBE62F7C;  // GENERIC: "Outfit", shown with the number + 1
@@ -401,7 +402,7 @@ static void begin() {
     g_text.clear(); g_dead = 0; g_done = 0; g_ctrl = false; pre::g_on = false; memset(g_fresh, 0, sizeof g_fresh);
     char b[256] = ""; const char* t = find(g_was); if (!t && g_was != GENERIC && V.textLabelGet(g_was, b, sizeof b) > 0) t = b;
     if (t) g_text = clean(wide(t)); g_caret = g_text.size(); g_all = !g_text.empty(); pad::begin(); pre::read();
-    shield::hold(300); int n = shield::up(g_game); say("rename: box opened, %d input functions held", n);
+    shield::hold(300); int n = shield::up(g_game); say("rename: box opened, %d input functions held in %s, pad: %s", n, utf8(shield::g_where).c_str(), !shield::has_pad() ? "NOT HELD" : shield::o_pad ? "GameInput" : "XInput");
     InterlockedExchange(&g_state, OPEN);
 }
 static u32 new_label(const std::string& u) {  // a label of ours for this text; 0: it could not be saved
@@ -463,6 +464,7 @@ static void main_loop() {
 #ifdef MO_TEST
         static LARGE_INTEGER hz, t0; if (!hz.QuadPart) QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&t0);
 #endif
+        __try { worn::tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; if (n++ < 3) say("worn: error"); }
         __try { keep::tick(); } __except (EXCEPTION_EXECUTE_HANDLER) { static int n = 0; say("backup: error"); if (++n >= 3) { say("backup: switched off until the next start"); keep::stop(); } }
 #ifdef MO_TEST
         static double most = 0, sum = 0; static int n = 0; LARGE_INTEGER t1; QueryPerformanceCounter(&t1); const double us = (t1.QuadPart - t0.QuadPart) * 1e6 / hz.QuadPart; sum += us; most = std::max(most, us);

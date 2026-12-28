@@ -51,16 +51,16 @@ static bool wears(int w, int i, u32 seed) {
 static int ours() { int n = 0; for (auto& w : g_case) for (int i = 10; i < 64; i++) n += w[i].name && e_sound(w[i].outfit); return n; }
 
 // ---- the made-up ViceHook ----
-static std::string g_note, g_drawn; static int g_control = 1, g_native = 0, g_blocked = 0;
+static std::string g_note, g_drawn; static int g_control = 1, g_native = 0, g_blocked = 0; static u64 g_id = 0, g_arg[4]; static int g_args = 0, g_sets = 0;
 static void vicehook() {
     auto& v = ren::V; v.keyboardHandlerRegister = [](ren::KeyFn) {}; v.blockGameInput = [](uint32_t) { g_blocked++; }; v.drawRect = [](float, float, float, float, uint32_t) {};
     v.drawText = [](const char* t, float, float, float, uint32_t, int) { g_drawn += t; g_drawn += "|"; }; v.getTextWidth = [](const char* t, float z) { return (float)strlen(t) * z * 0.3f; };
     v.textLabelGet = [](uint32_t k, char* b, int n) { return k == 0xA1C4C511 || k == 0x740DD39B || k == ren::GENERIC || k == 0xC2C6A68B ? snprintf(b, n, k == ren::GENERIC ? "Outfit" : "Saved Outfits") : 0; };
     v.showNotification = [](const char* t) { g_note = t; OK(strlen(t) <= 120); };
-    v.nativeInit = [](uint64_t id) { g_native = id == 0x93551A734004CA67ULL || id == 0x0430B50DC8065BD9ULL ? 1 : id == 0xAD6886E212DF34E0ULL || id == 0x5729033625EDA6F2ULL ? 2 : 0; }; v.nativePush64 = [](uint64_t) {}; v.nativeCall = []() -> uint64_t* { static uint64_t r[16]; r[0] = 0xAB00 | (g_native == 1 ? g_control : g_native == 2 ? !g_control : 0); return r; };
+    v.nativeInit = [](uint64_t id) { g_id = id; g_args = 0; g_native = id == 0x93551A734004CA67ULL || id == 0x0430B50DC8065BD9ULL ? 1 : id == 0xAD6886E212DF34E0ULL || id == 0x5729033625EDA6F2ULL ? 2 : 0; }; v.nativePush64 = [](uint64_t a) { if (g_args < 4) g_arg[g_args++] = a; }; v.nativeCall = []() -> uint64_t* { if (g_id == worn::SET_ACTIVE) { OK(g_args == 3 && g_arg[2] < 2); g_sets++; for (int w = 0; w < 2; w++) if (g_arg[0] == WHO[w]) *(u32*)(g_chars + w * 0x948 + 0x20 + 4 * g_arg[2]) = (u32)g_arg[1]; } static uint64_t r[16]; r[0] = 0xAB00 | (g_native == 1 ? g_control : g_native == 2 ? !g_control : 0); return r; };
     ren::g_can = true; ren::g_hooked = true;
 }
-static void run(int ms) { for (int t = 0; t < ms; t += 100) { g_clock += 100; g_drawn.clear(); ren::tick(); keep::tick(); keep::work(); OK(!g_deep); } }
+static void run(int ms) { for (int t = 0; t < ms; t += 100) { g_clock += 100; g_drawn.clear(); ren::tick(); worn::tick(); keep::tick(); keep::work(); OK(!g_deep); } }
 static void load_save() { InterlockedIncrement(&g_fills); }
 static void press(DWORD vk) { ren::on_key(vk, 0, 0, 0, 0, 0, 0); ren::on_key(vk, 0, 0, 0, 0, 0, 1); }
 static std::vector<std::wstring> files_of() { std::vector<std::wstring> r; WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW(L".\\backup-test\\copies\\outfits-*.txt", &d); if (h != INVALID_HANDLE_VALUE) { do r.push_back(d.cFileName); while (FindNextFileW(h, &d)); FindClose(h); } return r; }
@@ -183,6 +183,23 @@ int main(int argc, char** argv) {
     // the folder can't be written: said on the page, and the game goes on
     const std::wstring dir = keep::g_dir; keep::g_dir = L".\\backup-test\\MoreOutfits.ini\\"; wear(0, 1, 5000); run(12000); OK(shown("Last Result") == "Not written (see log)"); keep::g_dir = dir; wear(0, 2, 5001); run(12000); OK(shown("Last Result").find("Could not") != 0);
     review();
+    {   // an outfit is deleted while it is worn: the game must not go on wearing the empty slot (0.4.0 and older: no clothes fitted any more)
+        auto worn = [](int w, int k) -> u32& { return *(u32*)(g_chars + w * 0x948 + 0x20 + 4 * k); }; const u32 mine = g_case[1][10].slot, ten = g_case[1][3].slot;
+        wipe(true); wear(1, 10, 7000); wear(1, 3, 7001); worn(0, 0) = worn(0, 1) = worn::CURRENT; worn(1, 0) = worn(1, 1) = mine; g_sets = 0; run(3000); OK(!g_sets && worn(1, 0) == mine);  // worn and there: left alone
+        auto drop = [](int i) { e_free(g_case[1][i].outfit); g_case[1][i].outfit = 0xFFFF; g_case[1][i].name = g_case[1][i].number = 0; };
+        drop(10); g_clock += 1000; worn::tick(); OK(!g_sets); wear(1, 10, 7002); run(2000); OK(!g_sets && worn(1, 0) == mine);  // empty for a moment only, while a save loads
+        drop(10); g_control = 0; run(3000); OK(!g_sets); g_control = 1; run(2000); OK(g_sets == 2 && worn(1, 0) == worn::CURRENT && worn(1, 1) == worn::CURRENT && worn(0, 0) == worn::CURRENT);  // a save made by 0.4.0 after such a delete
+        // the delete itself: the game says that Current Outfit is worn before the slot is empty, not after
+        static u32 seen; static int wears; seen = 0; wears = 0; worn::g_wear = [](u32 who, u32 slot, u8 k, u8 how) { OK(how == 6 && k < 2); wears++; for (int w = 0; w < 2; w++) if (WHO[w] == who) *(u32*)(g_chars + w * 0x948 + 0x20 + 4 * k) = slot; };
+        worn::g_set = [](u32 who, u32 outfit, u32 slot) -> u8 { seen = worn::slot_of(who, 0); for (auto& c : g_case[who == WHO[1]]) if (c.slot == slot) { e_free(c.outfit); c.outfit = outfit; c.name = c.number = 0; } return 1; };
+        auto fresh = [](int pieces) { u32 h = 0; e_new(&h, 0, 1); Piece p = {}; p.item = 7100; if (pieces) e_add(&p, h, 0, 0); return h; };
+        wear(1, 10, 7002); worn(1, 0) = worn(1, 1) = mine; OK(worn::my_set(WHO[1], fresh(0), mine) == 1 && seen == worn::CURRENT && worn(1, 1) == worn::CURRENT && wears == 2 && worn(0, 0) == worn::CURRENT); g_sets = 0; run(2000); OK(!g_sets);
+        wear(1, 10, 7002); wear(1, 11, 7004); worn(1, 0) = worn(1, 1) = g_case[1][11].slot; wears = 0; worn::my_set(WHO[1], fresh(0), mine); OK(!wears && worn(1, 0) == g_case[1][11].slot);  // another one than the worn one
+        wear(1, 10, 7002); worn(1, 0) = worn(1, 1) = mine; worn::my_set(WHO[1], fresh(1), mine); OK(!wears && worn(1, 0) == mine);  // clothes are put into it: not a delete
+        worn(1, 0) = worn(1, 1) = ten; worn::my_set(WHO[1], fresh(0), ten); OK(!wears && worn(1, 0) == ten); wear(1, 3, 7001); drop(10); g_sets = 2;  // one of the ten: the script does it itself
+        wear(1, 10, 7003); worn(1, 0) = worn(1, 1) = ten; run(2000); OK(g_sets == 2); drop(3); run(2000); OK(g_sets == 2 && worn(1, 0) == ten);  // one of the game's own ten: the game's business
+        drop(11); worn(1, 0) = g_case[1][11].slot; run(2000); OK(g_sets == 3 && worn(1, 0) == worn::CURRENT && worn(1, 1) == ten);
+    }
     // our script is gone (plugin reload): the game's menu must not wait for ever
     ren::g_on = true; ren::g_state = ren::ASKED; u8 out = 1; ren::g_beat = GetTickCount64() - 11000; OK(ren::ask(REN_WAIT, &out) && !out && ren::g_state == ren::CLOSED);
     if (argc > 1) {  // the game's own code: every function as expected
