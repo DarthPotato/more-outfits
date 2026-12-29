@@ -1,5 +1,7 @@
 # More Outfits
 
+![More Outfits: 64 saved outfits with your own names](docs/title.jpg)
+
 **64 saved outfits per character instead of 10, with names you type yourself**, for GTA VI story mode. They sit in the game's own
 Saved Outfits menu, for Jason and Lucia, and you save, wear, rename and delete them like the first ten. One small plugin: no game
 files are changed, and your existing save works.
