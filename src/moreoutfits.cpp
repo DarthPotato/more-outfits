@@ -83,7 +83,9 @@ SOFTWARE.
 This license covers only the files in this package written by the author. It
 grants no rights over GTA VI or any Rockstar Games / Take-Two material.
 )LIC";
+static bool g_releaseEmpty = true;
 static void load_settings() {
+    g_releaseEmpty = files::iniText(L"MoreOutfits.ini", L"MoreOutfits", L"release_empty_slots", L"1") == L"1";
     WIN32_FILE_ATTRIBUTE_DATA a;
     if (!files::info(L"MoreOutfits-LICENSE.txt", &a) || a.nFileSizeLow < sizeof kLicense)  // the license has to come with every copy; 0.2's was shorter
         if (FILE* o = files::open(L"MoreOutfits-LICENSE.txt", L"w")) { fputs(kLicense, o); fclose(o); }
@@ -93,7 +95,8 @@ static void load_settings() {
                        "; WARNING: if you lower it or remove the plugin, the outfits above the limit are lost at the next save.\n"
                        "[MoreOutfits]\noutfits=64\n"
                        "; 1: RENAME lets you type any name. 0: the game's own list of names.\nrename=1\n"
-                       "; 1: keeps copies of your outfits in %%LOCALAPPDATA%%\\MoreOutfits\\backups, to put them back if they are gone. 0: no copies.\nbackup=1\n");
+                       "; 1: keeps copies of your outfits in %%LOCALAPPDATA%%\\MoreOutfits\\backups, to put them back if they are gone. 0: no copies.\nbackup=1\n"
+                       "; 1: release unused outfit records after loading. 0: keep them allocated. Both keep all slots.\nrelease_empty_slots=1\n");
             fclose(o);
         }
     // An invalid value must never silently disable slots at the next autosave.
@@ -541,12 +544,12 @@ static void report() {
                 bool is10 = false; for (u32 x : TEN) is10 |= x == t[0];
                 if (is10 && t[2]) ten++;
                 if ((t[0] & 0xFFFF0000) == SLOT_BASE) { ours++; if (t[2]) used++; }
-                if ((t[1] & 0xFFFF) == 0xFFFF) none++;
+                if (t[2] && (t[1] & 0xFFFF) == 0xFFFF) none++;
                 h = (h ^ t[0] ^ ((u64)t[2] << 20) ^ t[3]) * 0x100000001b3ULL;
             }
             if (k > 480) break;  // room for one more line
             k += snprintf(out + k, sizeof out - k, "%s%s: %d saved (%d/10 + %d/%d), %u slots%s", i ? " | " : "",
-                          key == 0x072B3FF4 ? "Jason" : key == 0xD058819F ? "Lucia" : "?", ten + used, ten, used, ours, c, none ? ", SOME WITHOUT OUTFIT" : "");
+                          key == 0x072B3FF4 ? "Jason" : key == 0xD058819F ? "Lucia" : "?", ten + used, ten, used, ours, c, none ? ", NAMED SLOT WITHOUT OUTFIT" : "");
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
     if (h != last) { last = h; say("outfits: %s", out); }

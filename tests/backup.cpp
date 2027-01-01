@@ -140,6 +140,35 @@ int main(int argc, char** argv) {
     }
     OK(!strncmp(keep::status().c_str(), "Not ready", 9)); engine(); vicehook(); ren::load(); ren::g_state = ren::CLOSED;
     for (auto& w : g_case) for (auto& c : w) c.outfit = 0xFFFF;
+    {   // Extra slots stay usable. Skip named, numbered, shared, worn and nonempty records.
+        ren::Case rows[85] = {};
+        for (int i = 0; i < 85; ++i) {
+            rows[i].slot = i < 64 ? g_case[0][i].slot : OTHER[i - 64];
+            rows[i].outfit = 0xFFFF;
+        }
+        for (int i = 9; i <= 16; ++i) e_new(&rows[i].outfit, nullptr, 1);
+        rows[10].name = ren::GENERIC;
+        rows[11].number = 3;
+        g_case[1][0].outfit = rows[12].outfit;
+        *(u32*)(g_chars + 0x20) = rows[13].slot;
+        *(u32*)(g_chars + 0x24) = rows[14].slot;
+        Piece piece{123, 0}; e_add(&piece, rows[15].outfit, 0, 0);
+        *(ren::Case**)(g_chars + 16) = rows;
+        *(u16*)(g_chars + 24) = 85;
+        const u32 freed = rows[16].outfit;
+        *(u32*)(g_game + worn::COUNT) = 191;
+        OK(worn::release_empty(g_fills) < 0 && e_sound(freed));
+        *(u32*)(g_game + worn::COUNT) = 192;
+        OK(worn::release_empty(g_fills+1) < 0 && e_sound(freed));
+        OK(worn::release_empty(g_fills) == 1 && !g_deep);
+        OK(!e_sound(freed) && rows[16].outfit == 0xFFFF && rows[16].slot == g_new[6]);
+        OK(worn::release_empty(g_fills) == 0);
+        for (int i = 9; i <= 15; ++i) { OK(e_sound(rows[i].outfit)); e_free(rows[i].outfit); }
+        g_case[1][0].outfit = 0xFFFF;
+        *(ren::Case**)(g_chars + 16) = g_case[0];
+        *(u16*)(g_chars + 24) = 64;
+        *(u32*)(g_chars + 0x20) = *(u32*)(g_chars + 0x24) = 0;
+    }
     load_save(); run(20000); OK(keep::g_loaded && keep::g_use && files_of().empty());  // nothing saved yet: nothing to keep
     // the first backup: 10 seconds after the last change, not before
     for (int i = 0; i < 10; i++) { wear(0, i, 10 + i, ren::GENERIC, i); if (i < 4) wear(1, i, 50 + i, 0xCB8E18A3, i); }

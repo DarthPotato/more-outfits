@@ -11,10 +11,10 @@ static const std::wstring KEYS[PAGES] = {
     L"abcdefghijklmnopqrstuvwxyz&'-.0123456789",
     L"\u00E0\u00E1\u00E2\u00E3\u00E4\u00E5\u00E6\u00E7\u00E8\u00E9\u00EA\u00EB\u00EC\u00ED\u00EE\u00EF\u00F1\u00F2\u00F3\u00F4\u00F5\u00F6\u00F9\u00FA\u00FB\u00FC\u00FD\u0153\u00DF\u00F8!?,:;#+*()",
     L"\u00C0\u00C1\u00C2\u00C3\u00C4\u00C5\u00C6\u00C7\u00C8\u00C9\u00CA\u00CB\u00CC\u00CD\u00CE\u00CF\u00D1\u00D2\u00D3\u00D4\u00D5\u00D6\u00D9\u00DA\u00DB\u00DC\u00DD\u0152\u00DF\u00D8!?,:;#+*()"};
-bool g_on = false; static int g_sheet = 0, g_at = 0; static unsigned g_was = 0; static LONG g_seen = 0; static ULONGLONG g_again = 0;
+bool g_on = false; static int g_sheet = 0, g_at = 0; static unsigned g_was = 0, g_initial = 0; static LONG g_seen = 0; static ULONGLONG g_again = 0;
 
 static void begin() {  // what is held now (the RENAME button itself) only counts once it has been let go
-    g_was = 0xFFFFFFFF; g_seen = shield::g_padReads; InterlockedExchange(&shield::g_padHeld, 0); g_at = 0; g_sheet = g_text.empty() ? 0 : 1; g_on = g_padLast;
+    g_was = 0xFFFFFFFF; g_initial = 0; g_seen = shield::g_padReads; InterlockedExchange(&shield::g_padHeld, 0); g_at = 0; g_sheet = g_text.empty() ? 0 : 1; g_on = g_padLast;
 }
 static void opened_by_pad() { if (g_was == 0xFFFFFFFF) g_on = true; }  // the RENAME button itself, told late
 static bool read(unsigned* now) {  // false: the game has not read the pad since
@@ -43,7 +43,12 @@ static void press(unsigned b) {
 static void tick() {
     unsigned now; if (!read(&now)) return;
     const ULONGLONG t = GetTickCount64(); const unsigned repeat = UP | DOWN | LEFT | RIGHT | X;
-    if (g_was == 0xFFFFFFFF) { if (!now) g_was = 0; return; }
+    // Ignore each control held at entry until its own release. A deflected
+    // stick or another held button must not suppress typing or confirmation.
+    now &= 0xFFF;
+    if (g_was == 0xFFFFFFFF) { g_initial = now; g_was = 0; return; }
+    g_initial &= now;
+    now &= ~g_initial;
     unsigned b = now & ~g_was; g_was = now;
     if (b) g_again = t + 400; else if ((now & repeat) && t >= g_again) { b = now & repeat; g_again = t + 90; }
     if (!b || g_done) return;

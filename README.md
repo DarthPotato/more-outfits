@@ -22,6 +22,12 @@ typing with a controller, and the game's names in the RENAME window. Outfits 11 
 > within minutes. The first ten always stay. The same goes for a lower `outfits=`, for More Outfits 0.2, and for outfits 32 and up in
 > Vausito's mod. If it happened, install the mod again: from 0.4.0 it has a backup and asks if it should put them back.
 
+## Changes in 0.5.0
+
+- Empty extra slots now give back their outfit records after loading. You keep all your slots and the wardrobe has more room for previews and clothing changes.
+- RENAME accepts controller input even if you were holding another button or leaning on the stick when it opened.
+- An interrupted rename no longer captures unrelated item checks.
+
 ## Changes in 0.4.1
 
 - Fixed: after deleting an outfit from 11 up while you wore it, the wardrobe locked all clothes and couldn't save,
@@ -70,7 +76,7 @@ On larp-more-better 0.8.1 with ViceHook 0.13.0, 0.3.3 showed all 64 too.
 You need [ViceHook](https://github.com/0x000NULL/vicehook/releases/latest) 0.16 or newer, or VISE. With ViceHook 0.14 or 0.15 you get the
 outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu installs already have ViceHook. Close the game first.
 
-**Easiest:** drop [`more-outfits-0.4.1.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.4.1), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
+**Easiest:** drop [`more-outfits-0.5.0.zip`](https://github.com/DarthPotato/more-outfits/releases/tag/v0.5.0), still zipped, onto `install.bat` in the ViceHook folder you unzipped (ViceHook 0.30 or newer).
 
 **By hand, one file:** open the zip and copy `asi\MoreOutfits.asi` into
 
@@ -84,6 +90,8 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 ## Files next to the plugin
 
 - `MoreOutfits.ini`: `outfits=64` (10 to 64), `rename=1` (0: the game's own list of names) and `backup=1` (0: no backups). Restart the game after a change.
+  With backups enabled, the mod releases unused outfit records once after loading. To keep the old behavior, add
+  `release_empty_slots=0` under `[MoreOutfits]`. Leave `outfits=` at its current value.
   With `backup_folder=C:\some\folder` the backups go somewhere else.
 - `saved_outfits_names.txt`: the names you typed. The save only holds a number for each, so back this file up with your saves.
 - `MoreOutfits.log`: what the mod found and did.
@@ -91,6 +99,8 @@ outfits, but RENAME stays the game's own list of names. Kerosene and ViceMenu in
 The backups are in `%LOCALAPPDATA%\MoreOutfits\backups`, at most 30 small text files. They hold your outfits and their names, nothing else of the save.
 
 ## Tested
+
+On a copy of a save in VODKA 0.9.2 with VISE 1.1.0, 0.5.0 released 100 empty records. All 26 saved outfits matched after an autosave and restart, including slots 11, 31, 32 and 64 for both characters. The controller and keyboard changes passed offline tests. Earlier playtests passed without a jewelry lock, but we have yet to confirm a fix for that specific problem. The separate loot pickup issue is still under investigation.
 
 0.4.1, 27 December 2026, on Anachronic 1.0.1 with VISE 1.1.0 and Kerosene 0.13.1, on a copy of a save, as Jason:
 

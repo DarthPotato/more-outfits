@@ -3,7 +3,7 @@
 A ViceHook/VISE plugin (one `.asi`, C++) that gives each character up to 64 saved outfits instead of 10, with typed names.
 Everything happens in memory, for GTA VI 1.0.2.1 only.
 
-What players see is in [README.md](README.md). This file describes version 0.4.1. "Unverified" means nobody has confirmed
+What players see is in [README.md](README.md). This file describes version 0.5.0. "Unverified" means nobody has confirmed
 it in the game.
 
 The method and much of the code are Vausito's (MIT):
@@ -24,7 +24,7 @@ The method and much of the code are Vausito's (MIT):
 | `src/page.h` | The page in Kerosene and ViceMenu, and the way back after a plugin reload |
 | `src/pad.h` | The on-screen keyboard for controllers. Included inside `rename.h` |
 | `src/preset.h` | The game's own names in that window. Included inside `rename.h` |
-| `src/worn.h` | An outfit of ours that is deleted while it is worn |
+| `src/worn.h` | Worn outfit repair and empty slot cleanup |
 | `src/input_shield.h` | Keeps keys and buttons from the game while the window is open. Partly from Kerosene |
 | `src/files.h` | Files next to the `.asi`, with wide paths |
 | `tests/offline.cpp`, `tests/test.bat` | Offline tests |
@@ -68,6 +68,18 @@ code differs, no hook goes in and the plugin does nothing.
   still answers.
 - **Ownership and unlock questions** (3 and 6 calls): answered with an original row in place of ours. Without this the
   game hides our rows.
+
+### Empty outfit records
+
+After eight seconds of active play, the script checks the allocator signature and table size and takes the outfit lock.
+Once per slot fill it counts references across every character and releases only unique, mutable, empty records in
+configured extra slots. A name, number, piece, active slot or fallback slot prevents release. The slot stays in the
+table with the game's empty handle. The next save into that slot can allocate a fresh record.
+This requires the backup engine checks and `backup=1`. Use `release_empty_slots=0` for comparisons.
+The 192 records measure outfit storage. They cannot tell us whether an item entered a loot bag.
+
+RENAME validates its character and outfit item on the calling thread and abandons incomplete sequences after 250 ms.
+The controller ignores each held control until its individual release. The offline and backup suites exercise these paths.
 
 ### Scripts (`worker`)
 

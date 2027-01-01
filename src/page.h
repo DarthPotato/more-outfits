@@ -9,7 +9,7 @@
 #include "../sdk/kerosene/kerosene_addon.h"
 #define PAGE_ID "io.github.darthpotato.moreoutfits"
 #define PAGE_NAME "More Outfits"
-#define PAGE_VERSION "0.4.1"  // the mod's version, the only place in the code
+#define PAGE_VERSION "0.5.0"  // the mod's version, the only place in the code
 
 namespace page {
 struct Link { u32 size; void (*again)(HMODULE, const char*); int32_t (*rows)(const KeroseneApiV1*); };  // only ever longer: other versions read it

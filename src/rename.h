@@ -158,17 +158,33 @@ static void apply() {  // game thread
     } __except (EXCEPTION_EXECUTE_HANDLER) { say("rename: error while writing the name"); }
 }
 static bool ask(u32 id, u8* out) {  // every call of the native goes through here; true = it was for us
-    static DWORD thread = 0; static int step = 0; static u32 who = 0;
-    if (id == REN_ASK) { thread = GetCurrentThreadId(); step = 1; *out = 0; return true; }
+    // The script sends three consecutive queries. Never consume a real loot
+    // query when a script aborts, yields or another script interleaves.
+    static thread_local int step = 0;
+    static thread_local u32 who = 0;
+    static thread_local ULONGLONG started = 0;
+    if (id == REN_ASK) { started = GetTickCount64(); step = 1; *out = 0; return true; }
     if (id == REN_WAIT) {
         step = 0; g_poll = GetTickCount64(); LONG s = g_state;
         if ((s == ASKED || s == OPEN) && g_poll - g_beat > 10000) { say("rename: our script is gone, box closed"); InterlockedExchange(&g_state, CLOSED); s = CLOSED; }  // the menu must not wait for ever
         if (s == READY) { apply(); InterlockedExchange(&g_state, CLOSED); } else if (s == CANCEL) InterlockedExchange(&g_state, CLOSED);
         *out = s == ASKED || s == OPEN; return true;
     }
-    if (id == REN_DRAW) { *out = (u8)InterlockedExchange(&g_draw, 0); return true; }
-    if (!step || thread != GetCurrentThreadId()) return false;
-    if (step == 1) { who = id; step = 2; *out = 0; } else { step = 0; *out = open(who, id); }
+    if (id == REN_DRAW) { step = 0; *out = (u8)InterlockedExchange(&g_draw, 0); return true; }
+    if (!step) return false;
+    const int part = step;
+    step = 0;
+    bool expired = GetTickCount64() - started > 250;
+    bool expected = part == 1 ? (id == 0x072B3FF4 || id == 0xD058819F)
+        : (ours(id) >= 0 || std::find(ITEMS, ITEMS + 10, id) != ITEMS + 10);
+    if (expired || !expected) {
+        return false;
+    }
+    if (part == 1) {
+        who = id; step = 2; *out = 0;
+    } else {
+        *out = open(who, id);
+    }
     return true;
 }
 

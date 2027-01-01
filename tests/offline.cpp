@@ -3,6 +3,12 @@
 #define NOMINMAX
 #include <windows.h>
 static bool test_screen(SIZE* s) { s->cx = 1920; s->cy = 1080; return true; }
+// Fix the digit used in the name round trip across keyboard layouts.
+static int test_unicode(UINT vk, UINT scan, const BYTE* state, LPWSTR text, int len, UINT flags, HKL layout) {
+    if (vk == '7' && len > 0) { *text = L'7'; return 1; }
+    return ToUnicodeEx(vk, scan, state, text, len, flags, layout);
+}
+#define REN_UNICODE test_unicode
 #include "../src/moreoutfits.cpp"
 static int bad = 0;
 #define OK(x) do { bool ok_ = (x); if (!ok_) { bad++; printf("FAIL line %d: %s\n", __LINE__, #x); } } while (0)
@@ -37,6 +43,43 @@ static void engine_test(const char* exe) {  // on a copy of the game's code; not
     jump_to(m + R_ITEM, (void*)fake_find<0>); OK(ask(mine) && *(u32*)(ask(mine) + 8) == mine && *(u32*)(ask(mine) + 0x28) == g_new[g_extra - 1] && ask(ITEMS[0]) == g_fake[0] && !ask(0x12345678)); OK(g_calls[0] > 0);
     memcpy(m + R_ITEM, &before[R_ITEM], 14); jump_to(m + R_ITEM, (void*)fake_find<1>);  // the other mod takes its jump off, a third one puts its own there
     OK(ask(mine) && ask(ITEMS[0]) == g_fake[1] && !ask(0x12345678)); OK(g_calls[1] > 0);
+    OK(worn::allocator_matches());
+    m[0x1AD8DA5] ^= 1; OK(!worn::allocator_matches()); m[0x1AD8DA5] ^= 1;
+    // Interrupt either stage with Purple Drank. It must still reach the game.
+    u8 answer=0;
+    constexpr u32 purple=0x2344AD8C;
+    for(u32 who:keep::WHO) {
+        OK(ren::ask(REN_ASK,&answer)); OK(!ren::ask(purple,&answer));
+        OK(ren::ask(REN_ASK,&answer)); OK(ren::ask(who,&answer));
+        OK(!ren::ask(purple,&answer)); OK(!ren::ask(ITEMS[0],&answer));
+        for(u32 item:{mine,ITEMS[0]}) {
+            OK(ren::ask(REN_ASK,&answer)); OK(ren::ask(who,&answer)); OK(ren::ask(item,&answer));
+        }
+    }
+    {
+        namespace p = ren::pad;
+        auto frame=[](unsigned b){ unsigned st[7]={b}; shield::note(st); ren::pad::tick(); };
+        ren::V.textLabelGet=+[](uint32_t,char*,int){return 0;};
+        ren::g_state=ren::OPEN; ren::g_done=0; ren::g_padLast=true;
+        ren::g_text.clear(); ren::g_caret=0; ren::g_all=false; ren::g_was=ren::GENERIC;
+        ren::pre::g_on=false; p::begin();
+        frame(p::LEFT|p::A); frame(p::LEFT|p::A); OK(ren::g_text.empty());
+        frame(p::LEFT); frame(p::LEFT|p::A); frame(p::LEFT);
+        frame(p::LEFT|p::MENU); OK(ren::g_text==L"A" && ren::g_done==1);
+        ren::finish(); OK(ren::g_state==ren::READY);
+        u32 firstKey=ren::g_new;
+        ren::g_state=ren::OPEN; ren::g_all=true; ren::g_was=firstKey;
+        for (int key : {int('7'), VK_RETURN}) {
+            BYTE scan=(BYTE)MapVirtualKeyW(key,MAPVK_VK_TO_VSC);
+            ren::on_key(key,0,scan,0,0,0,0); ren::on_key(key,0,scan,0,0,0,1);
+        }
+        OK(ren::g_done==1 && ren::g_text==L"7");
+        ren::finish(); OK(ren::g_state==ren::READY && ren::g_new!=firstKey);
+        ren::g_names.clear(); ren::load();
+        OK(ren::find(firstKey) && !strcmp(ren::find(firstKey),"A"));
+        OK(ren::find(ren::g_new) && !strcmp(ren::find(ren::g_new),"7"));
+        printf("rename: held direction, pad Menu, keyboard Enter, names file reload checked\n");
+    }
     g_game = m; memcpy(m + R_FIND[3], "\x90\x90\x90\x90\x90", 5); g_db = 0; g_game = 0; VirtualFree(m, 0, MEM_RELEASE);
     printf("engine: %d calls redirected, another mod's jumps make no difference\n", calls);
 }
